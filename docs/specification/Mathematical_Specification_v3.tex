@@ -1,0 +1,340 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[margin=0.95in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{parskip}
+
+% Typography & Colors matching v2 specification style
+\definecolor{HeadingBlue}{HTML}{1B436B}
+\definecolor{SubTitleGray}{HTML}{55606E}
+\definecolor{RuleBlue}{HTML}{1B436B}
+
+\renewcommand{\familydefault}{\sfdefault}
+
+\titleformat{\section}
+  {\Large\bfseries\color{HeadingBlue}}
+  {\thesection}{0.75em}{}
+\titleformat{\subsection}
+  {\large\bfseries\color{HeadingBlue}}
+  {\thesubsection}{0.75em}{}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=HeadingBlue,
+  urlcolor=HeadingBlue
+}
+
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator{\softmax}{softmax}
+\DeclareMathOperator{\Concat}{Concat}
+\DeclareMathOperator{\LayerNorm}{LayerNorm}
+\DeclareMathOperator{\MHA}{MHA}
+\DeclareMathOperator{\Attn}{Attn}
+\DeclareMathOperator{\FFN}{FFN}
+\DeclareMathOperator{\clip}{clip}
+\DeclareMathOperator{\sg}{sg}
+\DeclareMathOperator{\MSE}{MSE}
+
+\begin{document}
+
+% ==================== TITLE HEADER ====================
+{\noindent\huge\bfseries\color{HeadingBlue}
+Mathematical Specification of a Multimodal\\[0.2em]
+Transformer-Based Deterministic Actor--Critic\\[0.2em]
+Architecture for Four-Wheeled Robot Navigation\par}
+
+\vspace{0.45em}
+{\noindent\normalsize\color{SubTitleGray}
+Formal Architecture \& Training Specification (v3): 88-Token Multimodal Attention Routing with\\
+Inverse-Angle Tilt Gaussians, 3-Head 48-D Decomposed Vector Twin Critics, Analytical Jitter\\
+Minimization, 4$\times$ High-Resolution 3D Perlin Terrain, and Parallel TD3+DAgger Training Regimen\par}
+
+\vspace{0.55em}
+\noindent{\color{RuleBlue}\rule{\linewidth}{1.1pt}}
+\vspace{0.55em}
+
+% ==================== SECTION 1 ====================
+\section{System Overview and Problem Formulation}
+
+Consider an autonomous four-wheeled, Ackermann-steered mobile robot (wheelbase $L = 0.28\text{ m}$, wheel radius $0.055\text{ m}$, maximum linear speed $v_{\max} = 0.62\text{ m/s}$, maximum front steering angle $\delta_{\max} = 0.62\text{ rad}$) navigating toward a central target position across a procedurally generated \textbf{three-dimensional (3D) Perlin-noise Marching Cubes terrain mesh} spanning a $20\text{ m} \times 12\text{ m}$ arena ($4\times$ the baseline traversable area, $x \in [-10, 10]\text{ m}$, $y \in [-6, 6]\text{ m}$).
+
+Each episode spawns the robot at one of \textbf{four randomly chosen quadrant start pads} at $(\pm 7.5,\ \pm 3.8)\text{ m}$ oriented toward the central target $\mathbf{p}_{\text{goal}} = (0.0,\ 0.0)\text{ m}$ (initial Euclidean distance $8.41\text{ m}$). The volumetric scalar field $F(x,y,z)$ generates continuous rolling hills ($\le 10^\circ$ floor slope), sculpted canyon massifs blocking direct line of sight, and two smooth non-crossing organic arched tunnels ($0.58\text{ m}$ half-width, $0.34\text{ m}$ half-height) per quadrant over a high-resolution $151 \times 91 \times 23$ voxel grid ($\sim 105{,}000$ triangles), with traversability and low dead-end likelihood ($\approx 0.5\text{--}1.0\%$) verified via 2D breadth-first search.
+
+The controller operates in a \textbf{receding-horizon} fashion at a macro-decision period of $\Delta T = 0.3\text{ s}$ (indexed by decision epoch $\tau \in \mathbb{N}_0$, physical time $t_\tau = 0.3\tau\text{ s}$, maximum horizon $120$ macro-steps $= 36.0\text{ s}$). At each decision epoch, the policy outputs a $1.0\text{ s}$ control trajectory discretized at fine intervals of $\Delta t = 0.1\text{ s}$ ($10$ motor--steering pairs total). The first $\Delta T = 0.3\text{ s}$ ($3$ consecutive actuator pairs) is actuated on the vehicle via the Ackermann kinematic mapping
+\begin{equation}
+  v = \clip(m, -1, 1)\,v_{\max}, \qquad \omega = \frac{v\,\tan(\clip(\delta, -\delta_{\max}, \delta_{\max}))}{L},
+\end{equation}
+while the remaining $0.7\text{ s}$ ($7$ pairs) forms an explicit future lookahead prediction trained via overlapping temporal self-supervision.
+
+At time $t$, the four-modality sensory observation is the tuple
+\begin{equation}
+  o_t = (D_t,\ \mathbf{r}_t,\ \mathbf{g}_t,\ \mathbf{t}_t),
+\end{equation}
+where:
+\begin{itemize}[leftmargin=1.5em, itemsep=0.3em]
+  \item $D_t \in [0, 1]^{128 \times 128}$ is the front-mounted $128 \times 128$ depth camera image pre-conditioned by an exponential foreground-contrast mapping $D^{\text{exp}}_{t;i,j} = \exp(-k_d(D_{t;i,j} - d_{\text{near}}))$ ($k_d = 0.80$, $d_{\text{near}} = 0.1\text{ m}$, $d_{\text{far}} = 10.0\text{ m}$), stored as \texttt{uint8} and normalized to $[0, 1]$ on input;
+  \item $\mathbf{r}_t = (r_{t,1}, \dots, r_{t,256})^\top \in \mathbb{R}_{>0}^{256}$ is the $256$-ray horizontal LADAR range array mounted flush on the chassis roof ($z = 0.125\text{ m}$ above \texttt{base\_link}), spanning $[-\pi, \pi)$ along unit ray directions $\{\mathbf{u}_k\}_{k=1}^{256}$ in the robot body frame;
+  \item $\mathbf{g}_t = R_{\text{yaw}}(\psi_t)^\top(\mathbf{p}_{\text{goal}} - \mathbf{p}_t) \in \mathbb{R}^2$ is the relative target displacement expressed in the robot's body reference frame;
+  \item $\mathbf{t}_t = \big(-\sin(\text{pitch}_t),\ \sin(\text{roll}_t)\cos(\text{pitch}_t)\big)^\top \in \mathbb{R}^2$ is the body-frame 2D tilt vector measured by the chassis IMU sensor, whose direction points uphill in the robot's horizontal frame and whose Euclidean norm equals $\sin(\theta_{\text{tilt}, t})$.
+\end{itemize}
+
+The learning system comprises:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.3em]
+  \item \textbf{88-Token Actor Network} $\mu_\theta : o_t \mapsto \mathbf{u}_t = (\mathbf{a}_t^{\text{exec}},\, \hat{\mathbf{a}}_{t+0.3}^{\text{pred}}) \in \mathbb{R}^6 \times \mathbb{R}^{14}$ (jointly $\mathbb{R}^{20}$), parameterized by $\theta$;
+  \item \textbf{3-Head Decomposed 48-D Twin Critic Networks} $\mathbf{Q}_{\phi_1}, \mathbf{Q}_{\phi_2} : (o_t,\, \mathbf{a}_t^{\text{exec}}) \mapsto \mathbb{R}^{48}$, parameterized by $\phi_1, \phi_2$, which independently predict three compact $16$-dimensional discounted return vectors corresponding to \textbf{Goal progress}, \textbf{Tilt stability}, and \textbf{LADAR proximity clearance}.
+\end{enumerate}
+
+% ==================== SECTION 2 ====================
+\section{88-Token Actor Network Architecture ($\mu_\theta$)}
+
+The actor consists of four sequential stages: (i) a two-stage full-channel convolutional and $4 \times 4$ average-pooling depth encoder yielding $64$ spatial visual tokens, (ii) multimodal assembly with $8$ exponential LADAR octant tokens, $8$ circular Gaussian goal octant tokens, $8$ inverse-angle circular Gaussian tilt octant tokens, and $88$ learnable positional embeddings, (iii) a two-layer multi-head Transformer encoder that discards all $24$ conditioning tokens ($n \in \{65,\dots,88\}$) at Layer~2 readout to force cross-modal attention routing into the $64$ visual scalars, and (iv) a five-hidden-layer MLP producing the bounded $20$-dimensional receding-horizon trajectory. All hidden nonlinearities $\sigma(\cdot)$ and $\phi(\cdot)$ are GELU.
+
+\subsection{Convolutional Depth Feature Extractor}
+
+Both convolutional layers operate with stride $S = 1$ and symmetric zero-padding $P = 1$ so that two $4 \times 4$ average-pooling stages yield an exact $8 \times 8 \times 256$ spatial feature map:
+\begin{align}
+  Z^{(1)}_{i,j,c} &= \sigma\!\left(\sum_{u=-1}^{1}\sum_{v=-1}^{1} K^{(1)}_{u,v,c}\,\widetilde{D}_{t;\,i+u,\,j+v} + b^{(1)}_c\right) \in \mathbb{R}^{128 \times 128 \times 16}, \\
+  P^{(1)}_{i,j,c} &= \frac{1}{16}\sum_{u=0}^{3}\sum_{v=0}^{3} Z^{(1)}_{4(i-1)+1+u,\;4(j-1)+1+v,\;c} \in \mathbb{R}^{32 \times 32 \times 16}, \\
+  Z^{(2)}_{i,j,q} &= \sigma\!\left(\sum_{c=1}^{16}\sum_{u=-1}^{1}\sum_{v=-1}^{1} K^{(2)}_{u,v,c,q}\,\widetilde{P}^{(1)}_{i+u,\,j+v,\,c} + b^{(2)}_q\right) \in \mathbb{R}^{32 \times 32 \times 256}, \\
+  P^{(2)}_{i,j,q} &= \frac{1}{16}\sum_{u=0}^{3}\sum_{v=0}^{3} Z^{(2)}_{4(i-1)+1+u,\;4(j-1)+1+v,\;q} \in \mathbb{R}^{8 \times 8 \times 256}.
+\end{align}
+Flattening $P^{(2)}$ in row-major order $n = 8(i-1)+j \in \{1,\dots,64\}$ produces the $64$ visual tokens $\mathbf{x}_1,\dots,\mathbf{x}_{64} \in \mathbb{R}^{256}$.
+
+\subsection{Multimodal 88-Token Embedding and Learnable Positional Encodings}
+
+\textbf{Exponential LADAR Octant Tokenization (8 Tokens, $\mathbf{x}_{65..72}$).} Each range measurement $r_{t,k} > 0$ is mapped to bounded proximity $\tilde{r}_{t,k} = \exp(-\alpha r_{t,k}) \in (0, 1]$ ($\alpha = 0.50$), partitioned into $8$ contiguous $45^\circ$ octants $\tilde{\mathbf{r}}_t^{(m)} \in \mathbb{R}^{32}$ ($m \in \{1,\dots,8\}$), and projected via shared weights $W_{\text{lidar}} \in \mathbb{R}^{256 \times 32}$, $\mathbf{b}_{\text{lidar}} \in \mathbb{R}^{256}$:
+\begin{equation}
+  \mathbf{x}_{64+m} = W_{\text{lidar}}\,\tilde{\mathbf{r}}_t^{(m)} + \mathbf{b}_{\text{lidar}} \in \mathbb{R}^{256}, \qquad m \in \{1,\dots,8\}.
+\end{equation}
+
+\textbf{Circular Gaussian Goal Octant Tokenization (8 Tokens, $\mathbf{x}_{73..80}$).} Let $k^*_g = \argmax_{k \in \{1,\dots,256\}} \mathbf{u}_k^\top \mathbf{g}_t$ denote the ray aligned with $\mathbf{g}_t$, and define circular bin distance $d_{\text{circ}}(k, k^*) = \min(|k - k^*|,\, 256 - |k - k^*|)$. With distance-proportional spread
+\begin{equation}
+  \sigma^{\text{goal}}_t = \clip\!\big(c_g \|\mathbf{g}_t\|_2,\ \sigma^{\text{goal}}_{\min},\ \sigma^{\text{goal}}_{\max}\big), \qquad c_g = 4.0,\;\; \sigma^{\text{goal}}_{\min} = 2.0,\;\; \sigma^{\text{goal}}_{\max} = 48.0,
+\end{equation}
+the $256$-bin unit-peak circular Gaussian $\big(\mathbf{p}^{\text{goal}}_t\big)_k = \exp\!\big(-d_{\text{circ}}(k, k^*_g)^2 / (2(\sigma^{\text{goal}}_t)^2)\big)$ is partitioned into $8$ octants $\mathbf{p}^{\text{goal},(m)}_t \in \mathbb{R}^{32}$ and projected via shared $W_{\text{goal}} \in \mathbb{R}^{256 \times 32}$, $\mathbf{b}_{\text{goal}} \in \mathbb{R}^{256}$:
+\begin{equation}
+  \mathbf{x}_{72+m} = W_{\text{goal}}\,\mathbf{p}^{\text{goal},(m)}_t + \mathbf{b}_{\text{goal}} \in \mathbb{R}^{256}, \qquad m \in \{1,\dots,8\}.
+\end{equation}
+
+\textbf{Inverse-Angle Circular Gaussian Tilt Octant Tokenization (8 Tokens, $\mathbf{x}_{81..88}$).} Unlike the goal vector (where $\|\mathbf{g}_t\|_2 \to 0$ demands maximum angular precision), flat ground ($\|\mathbf{t}_t\|_2 \to 0$) has no meaningful tilt direction and must remain featureless to eliminate $360^\circ$ sensor-noise jitter, while steep slopes approaching rollover must sharpen into an acute directional warning. Defining total tilt angle $\theta_{\text{tilt}, t} = \arcsin(\clip(\|\mathbf{t}_t\|_2, 0, 1)) \in [0, \pi/2]$ and aligned ray $k^*_{\text{tilt}} = \argmax_k \mathbf{u}_k^\top \mathbf{t}_t$, the tilt spread is \textbf{inversely proportional to the tilt angle}:
+\begin{equation}
+  \sigma^{\text{tilt}}_t = \clip\!\left(\frac{k_{\text{tilt}}}{\theta_{\text{tilt}, t} + \epsilon_{\text{tilt}}},\ \sigma^{\text{tilt}}_{\min},\ \sigma^{\text{tilt}}_{\max}\right),
+  \qquad k_{\text{tilt}} = 10.0,\;\; \sigma^{\text{tilt}}_{\min} = 2.0,\;\; \sigma^{\text{tilt}}_{\max} = 350.0,\;\; \epsilon_{\text{tilt}} = \frac{k_{\text{tilt}}}{\sigma^{\text{tilt}}_{\max}}.
+\end{equation}
+Because $\epsilon_{\text{tilt}} = 10/350 \approx 0.0286\text{ rad}$, $\sigma^{\text{tilt}}_t$ is $C^\infty$-smooth with zero singularity at $\theta = 0$: on flat ground ($0^\circ$), $\sigma^{\text{tilt}} = 350.0$ yields $p^{\text{tilt}}_{t,k} \in [0.935, 1.000]$ across all $256$ bins (practically featureless); on $5^\circ\text{--}20^\circ$ hills it drops rapidly ($\sigma = 86.3 \to 49.2 \to 26.5$); and toward rollover ($30^\circ \to 45^\circ \to 90^\circ$) it sharpens to a focused peak ($\sigma = 18.1 \to 12.3 \to 6.3$). Partitioning $\big(\mathbf{p}^{\text{tilt}}_t\big)_k = \exp\!\big(-d_{\text{circ}}(k, k^*_{\text{tilt}})^2 / (2(\sigma^{\text{tilt}}_t)^2)\big)$ into $8$ octants and projecting via shared $W_{\text{tilt}} \in \mathbb{R}^{256 \times 32}$, $\mathbf{b}_{\text{tilt}} \in \mathbb{R}^{256}$ yields:
+\begin{equation}
+  \mathbf{x}_{80+m} = W_{\text{tilt}}\,\mathbf{p}^{\text{tilt},(m)}_t + \mathbf{b}_{\text{tilt}} \in \mathbb{R}^{256}, \qquad m \in \{1,\dots,8\}.
+\end{equation}
+
+\textbf{88-Token Sequence Assembly.} Stacking all $64$ visual, $8$ LADAR, $8$ goal, and $8$ tilt tokens and adding learnable positional/modality embeddings $E_{\text{pos}} \in \mathbb{R}^{88 \times 256}$ produces
+\begin{equation}
+  X^{(0)} = \big[\mathbf{x}_1,\dots,\mathbf{x}_{64},\; \mathbf{x}_{65},\dots,\mathbf{x}_{72},\; \mathbf{x}_{73},\dots,\mathbf{x}_{80},\; \mathbf{x}_{81},\dots,\mathbf{x}_{88}\big]^\top + E_{\text{pos}} \in \mathbb{R}^{88 \times 256}.
+\end{equation}
+
+\subsection{Two-Layer Transformer Encoder with 24-Token Conditioning Discard}
+
+Both Transformer layers ($l \in \{1, 2\}$) use $H = 6$ parallel attention heads with bias-free projections $W_Q^{(l,h)}, W_K^{(l,h)}, W_V^{(l,h)} \in \mathbb{R}^{256 \times 128}$ ($d_q = d_k = d_v = 128$) and output projection $W_O^{(l)} \in \mathbb{R}^{768 \times 256}$.
+
+\textbf{Layer 1 (Full 88-Token Self-Attention and FFN).} All $88$ tokens exchange information:
+\begin{align}
+  U^{(1)} &= \LayerNorm\!\Big(X^{(0)} + \MHA^{(1)}(X^{(0)}, X^{(0)})\Big) \in \mathbb{R}^{88 \times 256}, \\
+  X^{(1)} &= \LayerNorm\!\Big(U^{(1)} + \FFN^{(1)}(U^{(1)})\Big) \in \mathbb{R}^{88 \times 256},
+\end{align}
+where $\FFN^{(1)} : \mathbb{R}^{256} \to \mathbb{R}^{320} \to \mathbb{R}^{320} \to \mathbb{R}^{256}$ is applied position-wise with GELU activations.
+
+\textbf{Layer 2 (Visual-Query Readout and 24-Token Discard).} To prevent direct shortcutting to non-visual sensors, all $24$ conditioning token outputs ($n \in \{65,\dots,88\}$: LADAR, Goal, and Tilt) are \textbf{discarded} at Layer~2 readout. Only the $64$ visual rows $X^{(1)}_{1:64} \in \mathbb{R}^{64 \times 256}$ issue queries over all $88$ keys and values:
+\begin{equation}
+  U^{(2)}_{1:64} = \LayerNorm\!\Big(X^{(1)}_{1:64} + \MHA^{(2)}\big(X^{(1)}_{1:64},\, X^{(1)}\big)\Big) \in \mathbb{R}^{64 \times 256}.
+\end{equation}
+For the \textbf{Actor}, $\FFN^{(2)}_{\mu} : \mathbb{R}^{256} \to \mathbb{R}^{320} \to \mathbb{R}^{320} \to \mathbb{R}$ reduces each visual token $\mathbf{u}^{(2)}_n$ to a scalar $s_{t,n} \in \mathbb{R}$, yielding $\mathbf{s}_t = (s_{t,1},\dots,s_{t,64})^\top \in \mathbb{R}^{64}$.
+
+\subsection{Actor Five-Hidden-Layer Receding-Horizon MLP Head}
+
+The latent vector $\mathbf{s}_t \in \mathbb{R}^{64}$ passes through five hidden layers of uniform width $W = 256$ (GELU) and a bounded $\tanh$ output scaled element-wise by $\mathbf{a}_{\text{scale}} = [1.0, 0.62]^{\times 10} \in \mathbb{R}^{20}$:
+\begin{equation}
+  \mathbf{y}_t = \mathbf{a}_{\text{scale}} \odot \tanh\!\Big(W^{(6)}_{\text{mlp}}\mathbf{h}^{(5)} + \mathbf{b}^{(6)}_{\text{mlp}}\Big) = \begin{bmatrix}\mathbf{a}^{\text{exec}}_t \\ \hat{\mathbf{a}}^{\text{pred}}_{t+0.3}\end{bmatrix} \in \mathbb{R}^6 \times \mathbb{R}^{14}.
+\end{equation}
+
+% ==================== SECTION 3 ====================
+\section{Three-Head Decomposed 48-D Twin Critic Architecture ($\mathbf{Q}_{\phi_1}, \mathbf{Q}_{\phi_2}$)}
+
+Rather than collapsing competing navigation objectives (target progress, chassis stability, and obstacle clearance) into a single entangled scalar value estimate, each twin critic $k \in \{1, 2\}$ outputs a \textbf{48-dimensional decomposed value vector} comprising three dedicated $16$-dimensional heads:
+\begin{equation}
+  \mathbf{Q}_{\phi_k}(o_t, \mathbf{a}^{\text{exec}}_t) = \begin{bmatrix} \mathbf{Q}^{\text{goal}}_{\phi_k}(o_t, \mathbf{a}^{\text{exec}}_t) \\ \mathbf{Q}^{\text{tilt}}_{\phi_k}(o_t, \mathbf{a}^{\text{exec}}_t) \\ \mathbf{Q}^{\text{prox}}_{\phi_k}(o_t, \mathbf{a}^{\text{exec}}_t) \end{bmatrix} \in \mathbb{R}^{16} \times \mathbb{R}^{16} \times \mathbb{R}^{16} = \mathbb{R}^{48}.
+\end{equation}
+
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.35em]
+  \item \textbf{Shared 88-Token Perception Backbone with 3-D Layer-2 FFN Readout:} The twin critics share a single 88-token CNN--Transformer backbone (identical to Sections~2.1--2.3 through $U^{(2)}_{1:64} \in \mathbb{R}^{64 \times 256}$), except that the second Transformer perceptron $\FFN^{(2)}_Q : \mathbb{R}^{256} \to \mathbb{R}^{320} \to \mathbb{R}^{320} \to \mathbb{R}^3$ outputs a \textbf{three-dimensional vector} per visual token:
+  \begin{equation}
+    S_t^{(Q)} = \FFN^{(2)}_Q\!\big(U^{(2)}_{1:64}\big) \in \mathbb{R}^{64 \times 3}.
+  \end{equation}
+  \item \textbf{Arrangement into Three 64-D Modality Latent Vectors:} Transposing $S_t^{(Q)}$ arranges the $64 \times 3$ readout into three distinct $64$-dimensional state vectors:
+  \begin{equation}
+    \mathbf{s}^{\text{goal}}_t = \big(S_t^{(Q)}\big)_{:,1} \in \mathbb{R}^{64}, \qquad
+    \mathbf{s}^{\text{tilt}}_t = \big(S_t^{(Q)}\big)_{:,2} \in \mathbb{R}^{64}, \qquad
+    \mathbf{s}^{\text{prox}}_t = \big(S_t^{(Q)}\big)_{:,3} \in \mathbb{R}^{64}.
+  \end{equation}
+  \item \textbf{Three Dedicated 5-Hidden-Layer Value Perceptrons per Twin Critic:} For each twin $k \in \{1, 2\}$ and each reward modality $m \in \{\text{goal}, \text{tilt}, \text{prox}\}$, the modality latent vector is concatenated with the $6$-D executed action $\mathbf{z}^{(m)}_t = [\mathbf{s}^{(m)}_t;\, \mathbf{a}^{\text{exec}}_t] \in \mathbb{R}^{70}$ and passed through its own independent five-hidden-layer MLP of width $W_Q = 256$ (GELU) producing a $16$-dimensional value vector:
+  \begin{equation}
+    \mathbf{Q}^{(m)}_{\phi_k}(o_t, \mathbf{a}^{\text{exec}}_t) = W^{(6)}_{k,m}\mathbf{g}^{(5)}_{k,m} + \mathbf{b}^{(6)}_{k,m} \in \mathbb{R}^{16}, \qquad W^{(6)}_{k,m} \in \mathbb{R}^{16 \times 256}.
+  \end{equation}
+\end{enumerate}
+
+% ==================== SECTION 4 ====================
+\section{Dimensionality Progression and Exact Parameter Summary}
+
+Table~\ref{tab:params} lists all tensor shapes and exact PyTorch-verified trainable parameter counts for the implemented 88-token Actor and 3-Head 48-D Twin Critic ($W = W_Q = 256$). Including the three LayerNorm affine pairs ($3 \times 512 = 1{,}536$ parameters), the complete Actor has \textbf{2,396,917} trainable parameters and the shared-backbone Twin Critic has \textbf{3,825,347} trainable parameters (\textbf{6,222,264} combined).
+
+\begin{table}[h!]
+\centering
+\caption{Tensor Dimensionality Progression and Exact Trainable Parameter Counts ($W = W_Q = 256$).}
+\label{tab:params}
+\vspace{0.25em}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}l p{6.2cm} l r@{}}
+\toprule
+\textbf{Stage / Layer} & \textbf{Mathematical Specification} & \textbf{Output} & \textbf{Params} \\
+\midrule
+Depth Camera Input & Single-channel exp. depth $D_t$ & $128^2 \times 1$ & $0$ \\
+Conv Layer 1 & $16$ kernels ($3 \times 3 \times 1$), $P=1, S=1$ & $128^2 \times 16$ & $160$ \\
+AvgPool Layer 1 & $4 \times 4$ mean pooling, stride $4$ & $32^2 \times 16$ & $0$ \\
+Conv Layer 2 & $256$ full kernels ($3 \times 3 \times 16$), $P=1, S=1$ & $32^2 \times 256$ & $37{,}120$ \\
+AvgPool Layer 2 & $4 \times 4$ mean pooling, stride $4$ & $8^2 \times 256$ & $0$ \\
+Visual Tokenization & $8 \times 8$ row-major spatial tokens & $64 \times 256$ & $0$ \\
+LADAR Octant Embed. & $8$ exp. slices ($\mathbb{R}^{32} \to \mathbb{R}^{256}$, shared $W_{\text{lidar}}$) & $8 \times 256$ & $8{,}448$ \\
+Goal Octant Embed. & $8$ Gauss. slices ($\mathbb{R}^{32} \to \mathbb{R}^{256}$, shared $W_{\text{goal}}$) & $8 \times 256$ & $8{,}448$ \\
+Tilt Octant Embed. & $8$ inv.-angle Gauss. ($\mathbb{R}^{32} \to \mathbb{R}^{256}$, $W_{\text{tilt}}$) & $8 \times 256$ & $8{,}448$ \\
+Positional Embed. & Learnable $E_{\text{pos}} \in \mathbb{R}^{88 \times 256}$ & $88 \times 256$ & $22{,}528$ \\
+Transformer 1: MHA & $N = 88, H = 6, d_q=d_k=d_v=128$ (no bias) & $88 \times 256$ & $786{,}432$ \\
+Transformer 1: FFN & $256 \to 320 \to 320 \to 256$ (per token) & $88 \times 256$ & $267{,}136$ \\
+Transformer 2: MHA & $64$ visual queries $\times 88$ K/V ($H = 6$) & $64 \times 256$ & $786{,}432$ \\
+Transformer 2: FFN ($\mu$) & $256 \to 320 \to 320 \to 1$ ($64$ visual tokens) & $64$ & $185{,}281$ \\
+Transformer 2: FFN ($Q$) & $256 \to 320 \to 320 \to 3$ (arranged as $3 \times 64$) & $3 \times 64$ & $185{,}923$ \\
+\midrule
+\textbf{Actor Backbone} & \textbf{CNN + 88-Tok. + 2-L. Trans. (excl./incl. LN)} & $\mathbf{64}$ & $\mathbf{2{,}110{,}433\,/\,2{,}111{,}969}$ \\
+\textbf{Actor MLP Head} & $64 \to 256^{\times 5} \to 20$ ($\mathbf{a}^{\text{exec}} \in \mathbb{R}^6, \hat{\mathbf{a}}^{\text{pred}} \in \mathbb{R}^{14}$) & $\mathbf{20}$ & $\mathbf{284{,}948}$ \\
+\textbf{Critic Backbone} & \textbf{Shared 88-Tok. Backbone (excl./incl. LN)} & $\mathbf{3 \times 64}$ & $\mathbf{2{,}111{,}075\,/\,2{,}112{,}611}$ \\
+\textbf{Critic Head (each)} & $[\mathbf{s}^{(m)}; \mathbf{a}^{\text{exec}}] \in \mathbb{R}^{70} \to 256^{\times 5} \to 16$ ($6$ heads) & $\mathbf{16}$ & $\mathbf{285{,}456}$ \\
+\textbf{Twin Critic Total} & \textbf{$Q_{\phi_1}, Q_{\phi_2} \in \mathbb{R}^{48}$ ($6$ heads + shared bb, incl. LN)} & $\mathbf{2 \times 48}$ & $\mathbf{3{,}825{,}347}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ==================== SECTION 5 ====================
+\section{Sensor-Native 48-D Decomposed Vector Reward}
+
+At each $0.3\text{ s}$ macro-step $\tau$, the environment emits a $48$-D reward vector $\mathbf{R}_\tau = [\mathbf{r}^{\text{goal}}_\tau;\, \mathbf{r}^{\text{tilt}}_\tau;\, \mathbf{r}^{\text{prox}}_\tau] \in \mathbb{R}^{48}$. To isolate progress toward the desired goal and tilt profiles without yaw-rotation artifacts, the Goal and Tilt channels evaluate \textbf{constant-center} circular Gaussians at $16$ radial offsets $d_i \in \mathrm{linspace}(4.0, 128.0, 16)$ ($i = 1,\dots,16$):
+\begin{equation}
+  \tilde{p}_i(\sigma) = \exp\!\left(-\frac{d_i^2}{2\sigma^2}\right), \qquad i \in \{1,\dots,16\}.
+\end{equation}
+
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.35em]
+  \item \textbf{Goal Progress Vector ($\mathbf{r}^{\text{goal}}_\tau \in \mathbb{R}^{16}$):} Desired state is the sharp peak ($\sigma^{\text{goal}} \to \sigma_{\min} = 2.0$ as $\|\mathbf{g}\|_2 \to 0$). Moving closer shrinks $\sigma^{\text{goal}}$ and reduces $\tilde{\mathbf{p}}(\sigma^{\text{goal}})$ across all $16$ radial scales:
+  \begin{equation}
+    \mathbf{r}^{\text{goal}}_\tau = 10.0\,\Big(\tilde{\mathbf{p}}(\sigma^{\text{goal}}_\tau) - \tilde{\mathbf{p}}(\sigma^{\text{goal}}_{\tau+1})\Big) - 0.01\,\mathbf{1}_{16} + R^{\text{term}}_{\text{goal}}\,\mathbf{1}_{16},
+  \end{equation}
+  where $R^{\text{term}}_{\text{goal}} = +1.5$ upon reaching the target ($\|\mathbf{g}_{\tau+1}\|_2 \le 0.62\text{ m}$, $d_\tau = 1$) and $R^{\text{term}}_{\text{goal}} = -0.3$ on episode timeout ($\tau = 120$, $d_\tau = 1$).
+  \item \textbf{Tilt Stability Vector ($\mathbf{r}^{\text{tilt}}_\tau \in \mathbb{R}^{16}$):} Desired state is level ground ($\theta_{\text{tilt}} = 0 \implies \sigma^{\text{tilt}} = 350.0$, $\tilde{\mathbf{p}} \approx \mathbf{1}_{16}$). Using the exact inverse-angle spread $\sigma^{\text{tilt}}(\theta) = \clip(10.0 / (\theta + 10/350), 2.0, 350.0)$, tilting yields negative change while active leveling yields positive recovery reward:
+  \begin{equation}
+    \mathbf{r}^{\text{tilt}}_\tau = 5.0\,\Big(\tilde{\mathbf{p}}(\sigma^{\text{tilt}}_{\tau+1}) - \tilde{\mathbf{p}}(\sigma^{\text{tilt}}_\tau)\Big) + R^{\text{term}}_{\text{tilt}}\,\mathbf{1}_{16},
+  \end{equation}
+  where $R^{\text{term}}_{\text{tilt}} = -2.0$ on chassis rollover ($|\text{roll}| > 46^\circ$ or $|\text{pitch}| > 46^\circ$, $d_\tau = 1$).
+  \item \textbf{LADAR Sector Clearance Vector ($\mathbf{r}^{\text{prox}}_\tau \in \mathbb{R}^{16}$):} Partitioning the $256$-ray scan $\mathbf{r}_{\tau+1}$ into $16$ contiguous $22.5^\circ$ angular sectors $S_m$ ($16$ rays each) yields a smooth, threshold-free exponential obstacle penalty ($\alpha_{\text{rew}} = 4.5$):
+  \begin{equation}
+    r^{\text{prox}}_{\tau, m} = -\max_{k \in S_m} \exp\!\big(-4.5\,r_{\tau+1, k}\big) \in [-1, 0), \qquad m \in \{1,\dots,16\}.
+  \end{equation}
+\end{enumerate}
+
+% ==================== SECTION 6 ====================
+\section{Decomposed TD3 + DAgger Training Regimen}
+
+\subsection{Stage 1: Teacher Warm-Start, Behavior Cloning, and Critic Calibration}
+
+To bootstrap Ackermann obstacle avoidance across the $4\times$ arena from freshly initialized weights, Stage~1 collects $10$ noisy warmup episodes on master worker $w_0$ (plus asynchronous chunks from parallel headless workers $w_1\text{--}w_3$) using a C-space polar-inflation heuristic teacher $\mathbf{u}^{\text{teach}}_\tau \in \mathbb{R}^{20}$. The actor then runs $600$ batch-$128$ warm-start updates minimizing
+\begin{equation}
+  \mathcal{L}_{\text{pre}}(\theta) = \MSE\!\big(\mathbf{u}_\tau(\theta),\, \mathbf{u}^{\text{teach}}_\tau\big) + \lambda_{\text{pred}}\,\mathcal{L}_{\text{pred}}(\theta) + \lambda_{\text{smooth}}\,\mathcal{L}_{\text{smooth}}(\theta),
+\end{equation}
+followed by $300$ \textbf{critic-only calibration updates} (holding $\theta$ fixed) so all six $16$-D critic heads calibrate to the warm-started policy before TD3 actor updates begin.
+
+\subsection{Stage 2: Element-Wise 48-D Clipped Double-Q Critic Optimization}
+
+Target networks $\mu_{\theta'}$ and $\mathbf{Q}_{\phi'_1}, \mathbf{Q}_{\phi'_2}$ are updated via Polyak averaging ($\rho = 0.005$). For each transition $(o_i, \tilde{\mathbf{a}}^{\text{exec}}_i, \mathbf{R}_i, o'_i, d_i, \mathbf{u}^{\text{teach}}_i)$ sampled from the $60{,}000$-capacity \texttt{uint8} ring replay buffer $\mathcal{D}$ ($B = 128$), target policy smoothing adds clipped Gaussian noise $\boldsymbol{\xi}_i \sim \mathcal{N}(\mathbf{0}, \sigma_{\text{smooth}}^2 I_6)$ ($\sigma_{\text{smooth}} = 0.10$, $c_{\text{clip}} = 0.25$) scaled by $\mathbf{a}_{\max} = [1.0, 0.62]^{\times 3}$:
+\begin{equation}
+  \tilde{\mathbf{a}}'_i = \clip\!\Big(\mu^{\text{exec}}_{\theta'}(o'_i) + \clip(\boldsymbol{\xi}_i, -c_{\text{clip}}, c_{\text{clip}}) \odot \mathbf{a}_{\max},\; -\mathbf{a}_{\max},\; \mathbf{a}_{\max}\Big) \in \mathbb{R}^6.
+\end{equation}
+Because Bellman expectation is linear per coordinate, the Clipped Double-Q target applies \textbf{element-wise across all 48 reward dimensions} ($\gamma = 0.98$):
+\begin{align}
+  \mathbf{y}^{\text{TD}}_i &= \mathbf{R}_i + \gamma(1 - d_i)\,\min\!\Big(\mathbf{Q}_{\phi'_1}(o'_i, \tilde{\mathbf{a}}'_i),\; \mathbf{Q}_{\phi'_2}(o'_i, \tilde{\mathbf{a}}'_i)\Big) \in \mathbb{R}^{48}, \\
+  \mathcal{L}_Q(\phi_1, \phi_2) &= \frac{1}{B}\sum_{i=1}^B \left[\frac{1}{48}\big\|\mathbf{Q}_{\phi_1}(o_i, \tilde{\mathbf{a}}^{\text{exec}}_i) - \mathbf{y}^{\text{TD}}_i\big\|_2^2 + \frac{1}{48}\big\|\mathbf{Q}_{\phi_2}(o_i, \tilde{\mathbf{a}}^{\text{exec}}_i) - \mathbf{y}^{\text{TD}}_i\big\|_2^2\right].
+\end{align}
+
+\subsection{Delayed Actor Objective: Scalarized 3-Vector RL, Lookahead, Analytical Jitter, and Annealed DAgger}
+
+Every $d_{\text{pol}} = 2$ critic updates, the actor parameters $\theta$ minimize the four-term joint objective:
+\begin{equation}
+  \mathcal{L}_\mu(\theta) = \mathcal{L}_{\text{RL}}(\theta) + \lambda_{\text{pred}}\,\mathcal{L}_{\text{pred}}(\theta) + \lambda_{\text{smooth}}\,\mathcal{L}_{\text{smooth}}(\theta) + w_{\text{BC}}(t)\,\mathcal{L}_{\text{BC}}(\theta),
+\end{equation}
+defined term-by-term as:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.35em]
+  \item \textbf{Scale-Normalized 3-Vector Q-Maximization ($\mathcal{L}_{\text{RL}}$):} Primary critic outputs are reduced to per-modality means and scalarized with explicit trade-off weights $(w_g, w_t, w_p) = (1.0,\, 0.35,\, 0.25)$:
+  \begin{align}
+    Q^{\text{comb}}_i(\theta) &= 1.0\,\overline{\mathbf{Q}}^{\text{goal}}_{\phi_1,i} + 0.35\,\overline{\mathbf{Q}}^{\text{tilt}}_{\phi_1,i} + 0.25\,\overline{\mathbf{Q}}^{\text{prox}}_{\phi_1,i}, \\
+    \mathcal{L}_{\text{RL}}(\theta) &= -0.25\,\frac{\frac{1}{B}\sum_i Q^{\text{comb}}_i(\theta)}{\max\!\Big(0.5,\; \sg\!\big(\frac{1}{B}\sum_i |Q^{\text{comb}}_i(\theta)|\big)\Big)}.
+  \end{align}
+  Q-scale normalization prevents unbounded value magnitudes from saturating the actor's $\tanh$ outputs.
+  \item \textbf{Terminal-Masked 7-Step Overlapping Lookahead Loss ($\mathcal{L}_{\text{pred}}$, $\lambda_{\text{pred}} = 0.05$):}
+  \begin{equation}
+    \mathcal{L}_{\text{pred}}(\theta) = \frac{1}{B}\sum_{i=1}^B (1 - d_i)\,\big\|\mathbf{u}_{i, 4:10}(\theta) - \sg\big(\mathbf{u}'_{i, 1:7}(\theta)\big)\big\|_2^2.
+  \end{equation}
+  Keeping $\lambda_{\text{pred}} = 0.05$ below the RL gradient weight ($0.25$) prevents self-supervised constant-policy collapse while maintaining temporal horizon consistency.
+  \item \textbf{Analytical 10-Step Jitter Minimization Loss ($\mathcal{L}_{\text{smooth}}$, $\lambda_{\text{smooth}} = 0.04$):} Rather than forcing the critic to learn steering jitter through noisy Bellman backups, consecutive step differences are penalized directly through the actor's $10 \times 2$ trajectory output $\mathbf{u}_i(\theta) = (\mathbf{u}_{i,1},\dots,\mathbf{u}_{i,10})$:
+  \begin{equation}
+    \mathcal{L}_{\text{smooth}}(\theta) = \frac{1}{9B}\sum_{i=1}^B\sum_{j=1}^{9} \big\|\mathbf{u}_{i, j+1}(\theta) - \mathbf{u}_{i, j}(\theta)\big\|_2^2.
+  \end{equation}
+  \item \textbf{Annealed Teacher DAgger Anchor ($\mathcal{L}_{\text{BC}}$):} $\mathcal{L}_{\text{BC}}(\theta) = \MSE(\mathbf{u}_i(\theta),\, \mathbf{u}^{\text{teach}}_i)$ with linear schedule $w_{\text{BC}}(t) = \max(0.20,\, 1.50(1 - 0.85\,t/T_{\max}))$.
+\end{enumerate}
+
+\subsection{Stall-Free Parallel Execution, Sim-Time Sync, and Memory-Bounded Operation}
+
+\begin{itemize}[leftmargin=1.5em, itemsep=0.3em]
+  \item \textbf{Zero Mid-Episode GPU Stalls \& Strict \texttt{/clock} Lock:} Master worker $w_0$ executes $100\%$ pure deterministic neural rollouts ($\epsilon = 0$, zero teacher blending) strictly locked to cumulative Gazebo \texttt{/clock} targets ($0.10\text{ s} \times 3$ per step, fresh depth/LiDAR frame check). Only after halting the vehicle ($\mathbf{v} = \mathbf{0}$) at episode end does $w_0$ ingest worker chunks and run a proportional RTX~3070 BF16 AMP \texttt{AdamW} burst ($40\text{--}160$ steps, $\approx 0.5$ UTD, gradient norm clip $2.0$).
+  \item \textbf{Multi-Scale Action-Space Exploration:} Three headless background workers ($w_1, w_2, w_3$ on isolated \texttt{ROS\_DOMAIN\_ID}s $51\text{--}53$, CPU inference) roll out mixed neural/teacher trajectories perturbed by per-worker Eq.~(33) Gaussian action noise $\sigma_{\text{expl}} \in \{0.06, 0.12, 0.18\}$ scaled by $\mathbf{a}_{\max}$.
+  \item \textbf{Fast Synchronized Simulation \& Zero-Leak Mesh Management:} Physics runs at $\Delta t_{\text{phys}} = 0.003\text{ s}$ (\texttt{RTF = 0.0}) with sensor rates matched to the $3.33\text{ Hz}$ control loop ($6\text{ Hz}$ depth, $8\text{ Hz}$ LADAR, $20\text{ Hz}$ IMU), achieving $4\text{--}7\times$ real time even with Gazebo GUI and live $128 \times 128$ depth viewer open on $w_0$. To neutralize Gazebo Harmonic's unbounded \texttt{MeshManager} URI cache, $w_0$ cycles a rotating $12$-mesh pool $\times 4$ start pads ($48$ distinct routes, flat $1.25\text{ GiB}$ RSS), while $w_1\text{--}w_3$ generate fresh procedural terrains and auto-recycle their Gazebo stacks every $15$ episodes with orphan process reaping.
+\end{itemize}
+
+% ==================== SECTION 7 ====================
+\section{Hyperparameters and Verified 3-Hour Empirical Benchmark}
+
+\begin{table}[h!]
+\centering
+\caption{Calibrated Training Hyperparameters and Final Verified 3-Hour Pure-Neural Results ($372$ Episodes).}
+\label{tab:results}
+\vspace{0.25em}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+\textbf{Hyperparameter} & \textbf{Value} & \textbf{Final 3-Hr Metric ($w_0$, Pure NN)} & \textbf{Measured Value} \\
+\midrule
+Optimizer / Precision & \texttt{AdamW} ($\text{wd}=10^{-5}$), BF16 & Episodes / Grad Updates & $372$ eps / $42{,}096$ its \\
+Learning Rates ($\eta_\theta, \eta_\phi$) & $1.5\times 10^{-4}$ / $3.0\times 10^{-4}$ & Replay Buffer / Steady RAM & $59{,}206$ / $6.6\text{ GiB}$ \\
+Discount $\gamma$ / Polyak $\rho$ & $0.98$ / $0.005$ & \textbf{Last-10 Pure-NN SR} & \textbf{90.0\%} ($9/10$, $23.47\text{ s}$) \\
+Batch $B$ / Delay $d_{\text{pol}}$ & $128$ / $2$ & \textbf{Last-50 Pure-NN SR} & \textbf{86.0\%} ($43/50$, $21.91\text{ s}$) \\
+$\lambda_{\text{pred}}$ / $\lambda_{\text{smooth}}$ & $0.05$ / $0.04$ & \textbf{Last-100 Pure-NN SR} & \textbf{80.0\%} ($80/100$, $21.58\text{ s}$) \\
+DAgger Weight $w_{\text{BC}}$ & $1.50 \to 0.20$ (annealed) & Rollovers (Last 100 Eps) & \textbf{0 / 100} \\
+Value Weights $(w_g, w_t, w_p)$ & $(1.00,\ 0.35,\ 0.25)$ & Per-Start SR (SW/NW/SE/NE) & $85\% / 92\% / 71\% / 71\%$ \\
+LADAR $\alpha$ / $\alpha_{\text{rew}}$ & $0.50$ / $4.50$ & Losses ($L_Q / L_{\text{pred}} / L_{\text{sm}} / L_{\text{BC}}$) & $0.154 / 0.395 / 0.002 / 0.045$ \\
+Tilt $k_{\text{tilt}}$ / $[\sigma_{\min}, \sigma_{\max}]$ & $10.0$ / $[2.0, 350.0]$ & L2 Attn (Vis/LADAR/Goal/Tilt) & $52.9 / 20.8 / 24.0 / 2.3\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}

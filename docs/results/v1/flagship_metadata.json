@@ -1,0 +1,25 @@
+{
+  "flagship_path": "checkpoints/flagship_actor.pt",
+  "source_checkpoint": "checkpoints/recent_ring/ep_0860.pt",
+  "episode": 860,
+  "curriculum_phase": 5,
+  "total_it": 102444,
+  "sha256": "4ec71a2917702c0112eda6d6367d4008e83f39ba55bcef79771c5e79383bbbf1",
+  "size_bytes": 99805908,
+  "episode_record": {
+    "ep": 860,
+    "phase": 5,
+    "start_idx": 2,
+    "steps": 82,
+    "sim_time_s": 24.6,
+    "return": 16.872,
+    "reason": "goal_reached",
+    "dist": 0.58,
+    "sr10_pct": 50.0,
+    "sr25_pct": 60.0,
+    "dagger_weight": 0.0,
+    "grad_updates": 102444
+  },
+  "saved_at": "2026-11-21T20:16:00+03:00",
+  "note": "User-designated flagship model (Episode 860, Phase 5/5). Default for all future tests/evals unless overridden."
+}

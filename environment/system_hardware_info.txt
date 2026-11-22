@@ -1,0 +1,19 @@
+=== OS & Kernel ===
+Linux name-System-Product-Name 7.0.0-43-generic #43-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:25:25 UTC 2026 x86_64 GNU/Linux
+=== CPU ===
+CPU(s):                                  12
+Model name:                              Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz
+Thread(s) per core:                      2
+Core(s) per socket:                      6
+NUMA node0 CPU(s):                       0-11
+=== RAM ===
+               total        used        free      shared  buff/cache   available
+Mem:            14Gi       2.8Gi       1.0Gi       124Mi        11Gi        12Gi
+Swap:          4.0Gi       644Ki       4.0Gi
+=== GPU ===
+name, driver_version, memory.total [MiB]
+NVIDIA GeForce RTX 3070, 595.99.02, 8192 MiB
+=== Python & PyTorch ===
+Python: 3.11.17 (main, Oct  7 2026, 00:02:24) [GCC 15.3.0]
+PyTorch: 2.6.0+cu124 CUDA: 12.4
+NumPy: 1.26.4

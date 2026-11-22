@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Pre-Gaussian-Decomposed Training Report: 80-Token Scalar TD3 Era (Nov 19–20, 2026)</title>
+<style>
+  @page {
+    size: A4;
+    margin: 10mm 11mm 13mm 11mm;
+    @bottom-left {
+      content: "my_bot_rl · Pre-Gaussian-Decomposed Baseline (Scalar Critic Q ∈ R¹, 80→88 Tokens)";
+      font-family: "DejaVu Sans", Arial, sans-serif;
+      font-size: 7.4pt;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: "DejaVu Sans", Arial, sans-serif;
+      font-size: 7.4pt;
+      color: #64748b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "DejaVu Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    font-size: 8.6pt;
+    line-height: 1.42;
+    color: #0f172a;
+    margin: 0;
+    padding: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .header-banner {
+    background: linear-gradient(135deg, #1e293b 0%, #334155 55%, #475569 100%);
+    color: #ffffff;
+    padding: 15px 19px;
+    border-radius: 8px;
+    margin-bottom: 11px;
+  }
+  .header-banner h1 {
+    margin: 0 0 5px 0;
+    font-size: 15pt;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+  }
+  .header-banner .subtitle {
+    margin: 0;
+    font-size: 8.3pt;
+    color: #e2e8f0;
+  }
+  .header-banner code {
+    background: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-bottom: 11px;
+  }
+  .kpi-card {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-top: 3px solid #2563eb;
+    border-radius: 6px;
+    padding: 7px 9px;
+  }
+  .kpi-card.green { border-top-color: #059669; background: #f0fdf4; }
+  .kpi-card.amber { border-top-color: #d97706; background: #fffbeb; }
+  .kpi-card.red { border-top-color: #dc2626; background: #fef2f2; }
+  .kpi-label { font-size: 7.0pt; text-transform: uppercase; letter-spacing: 0.4px; color: #475569; font-weight: 700; }
+  .kpi-value { font-size: 13pt; font-weight: 800; color: #0f172a; margin: 2px 0; }
+  .kpi-sub { font-size: 7.1pt; color: #475569; }
+
+  h2 {
+    font-size: 11.2pt;
+    color: #1e293b;
+    border-bottom: 1.8px solid #334155;
+    padding-bottom: 3px;
+    margin: 12px 0 7px 0;
+    break-after: avoid;
+  }
+  h3 {
+    font-size: 9.4pt;
+    color: #0f172a;
+    margin: 9px 0 4px 0;
+    break-after: avoid;
+  }
+  p { margin: 4px 0 6px 0; }
+  ul { margin: 4px 0 7px 18px; padding: 0; }
+  li { margin-bottom: 3px; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 6px 0 9px 0;
+    font-size: 7.4pt;
+    break-inside: avoid;
+  }
+  th {
+    background: #1e293b;
+    color: #ffffff;
+    font-weight: 700;
+    text-align: left;
+    padding: 4.5px 5.5px;
+    border: 1px solid #1e293b;
+  }
+  th code {
+    background: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+  td {
+    padding: 3.8px 5.5px;
+    border: 1px solid #cbd5e1;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td { background: #f8fafc; }
+  tr.highlight td { background: #eff6ff !important; font-weight: 700; }
+  tr.danger td { background: #fef2f2 !important; }
+  tr.total-row td { background: #e2e8f0 !important; font-weight: 700; }
+  .num { text-align: right; white-space: nowrap; }
+  .ctr { text-align: center; }
+
+  .badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-weight: 700;
+    font-size: 7.0pt;
+    white-space: nowrap;
+  }
+  .badge-ok { background: #dcfce7; color: #065f46; border: 1px solid #86efac; }
+  .badge-warn { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+  .badge-fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+
+  .callout {
+    border-left: 3.5px solid #334155;
+    background: #f8fafc;
+    padding: 7px 10px;
+    border-radius: 0 5px 5px 0;
+    margin: 7px 0 9px 0;
+    font-size: 8.0pt;
+    break-inside: avoid;
+  }
+  .callout.red {
+    border-left-color: #dc2626;
+    background: #fef2f2;
+  }
+  .callout.blue {
+    border-left-color: #2563eb;
+    background: #eff6ff;
+  }
+
+  .fig-box {
+    margin: 6px 0 9px 0;
+    text-align: center;
+    break-inside: avoid;
+  }
+  .fig-box img {
+    width: 100%;
+    height: auto;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    display: block;
+    margin: 0 auto;
+  }
+  .fig-caption {
+    font-size: 7.4pt;
+    color: #475569;
+    margin-top: 3.5px;
+    text-align: left;
+  }
+  .page-break { page-break-before: always; break-before: page; }
+  code {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 7.3pt;
+    background: #f1f5f9;
+    padding: 0.5px 3px;
+    border-radius: 3px;
+    color: #0f172a;
+  }
+</style>
+</head>
+<body>
+
+<div class="header-banner">
+  <h1>Pre-Gaussian-Decomposed Training Report: Scalar-Critic TD3 Era</h1>
+  <p class="subtitle">
+    <strong>Architecture Covered:</strong> v2 Specification — 80-Token Transformer (<code>64</code> Depth + <code>8</code> LADAR + <code>8</code> Goal; later <code>88</code> with Tilt) + Scalar Twin Critic (<code>Q ∈ R¹</code>)<br>
+    <strong>Timeframe:</strong> 2026-11-19 20:57 → 2026-11-20 13:52 (+03), strictly <em>prior</em> to the 3-Vector 48-D Gaussian Decomposed Reward &amp; Critic redesign (<code>v3</code>, 2026-11-20 16:50)
+  </p>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Peak Scalar-TD3 Train SR</div>
+    <div class="kpi-value">72.2% (130/180)</div>
+    <div class="kpi-sub">83–84% last-100 · 100% SR10 @Ep 188</div>
+  </div>
+  <div class="kpi-card green">
+    <div class="kpi-label">Run 3 Rollover Rate</div>
+    <div class="kpi-value">0.0% (0/180)</div>
+    <div class="kpi-sub">Low-poly 61×37×19 cave, 10×6m arena</div>
+  </div>
+  <div class="kpi-card amber">
+    <div class="kpi-label">Real Gazebo Eval Gap</div>
+    <div class="kpi-value">43% – 60%</div>
+    <div class="kpi-sub">3/7 pure-NN vs 83% reported in train</div>
+  </div>
+  <div class="kpi-card red">
+    <div class="kpi-label">Post-Ep 188 Pure RL</div>
+    <div class="kpi-value">0.0% (0/13)</div>
+    <div class="kpi-sub">23.1% rollovers · L_pred=0 collapse</div>
+  </div>
+</div>
+
+<h2>1. Scope &amp; Architectural Baseline (Before Gaussian Decomposition)</h2>
+<p>
+  This report documents all four training campaigns conducted under the <strong>v2 Scalar-Reward TD3 formulation</strong> prior to introducing the
+  3-Vector 48-D Gaussian Decomposed Reward &amp; Critic architecture on 2026-11-20 at 16:50 (+03). During this era, both Twin Critics projected all
+  navigation objectives—goal progress, wall clearance, steering smoothness, and rollover avoidance—into a <strong>single scalar Q-value</strong>
+  (<code>head.fc_out ∈ R¹×²⁵⁶</code>), operating on a compact <code>10×6 m</code> single-start arena (<code>Point A (-4, 0) → Point B (+4, 0)</code>,
+  <code>max_steps = 110 / 33.0 s</code>).
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:17%;">Run / Era</th>
+      <th style="width:15%;">Timestamp (+03)</th>
+      <th style="width:20%;">Architecture &amp; Terrain</th>
+      <th style="width:14%;">Scale (Eps / Updates)</th>
+      <th style="width:14%;">Measured Outcome</th>
+      <th style="width:20%;">Key Finding / Disposition</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Run 1: Box-Maze Parallel</strong></td>
+      <td>Nov 19<br>20:57–22:56</td>
+      <td>80-tok Scalar TD3; 4 headless workers; box-clustered maze (v1)</td>
+      <td>300+ chunks<br>91,755 trans.<br>53,246 updates</td>
+      <td><span class="badge badge-warn">SATURATED</span><br>BC MSE 0.133→0.048; L_pred→0 post-4k</td>
+      <td>Unnormalized <code>-E[Q]</code> saturated <code>tanh</code>; fixed via Q-norm calibration. Discarded due to box-maze geometry.</td>
+    </tr>
+    <tr>
+      <td><strong>Run 2: 3D Perlin + Stall Bug</strong></td>
+      <td>Nov 19–20<br>23:29–00:36</td>
+      <td>80-tok Scalar TD3; first 3D Marching Cubes cave (<code>61×37×19</code>, ~16.6k tris)</td>
+      <td>26 TD3 eps<br>45,302 trans.<br>31,538 updates</td>
+      <td><span class="badge badge-fail">0.0% (w0)</span><br>w1–w3: 6/9 (66.7%)</td>
+      <td>Mid-episode GPU bursts froze <code>w0</code> for 10–15 sim sec → blind 4-step rollovers. Moved updates between episodes.</td>
+    </tr>
+    <tr class="highlight">
+      <td><strong>Run 3: Stall-Free Scalar TD3</strong><br><code>backup_pre_pause</code></td>
+      <td>Nov 20<br>00:45–03:03</td>
+      <td>80-tok Scalar TD3 (<code>2.39M</code> Actor, <code>2.66M</code> Critic); <code>61×37×19</code> Perlin cave</td>
+      <td>8 warmup +<br>188 TD3 eps<br>60,152 updates</td>
+      <td><span class="badge badge-ok">72.2% (130/180)</span><br>0 rollovers; 83–84% last-100; 100% SR10 @188</td>
+      <td>Best scalar-TD3 checkpoint (Ep 188). Exposed <strong>train-vs-eval gap</strong> (50–60% user GUI, 43% headless pure-NN).</td>
+    </tr>
+    <tr class="danger">
+      <td><strong>Run 4: High-Res + Pure RL</strong><br><code>archive_pre_3vec</code></td>
+      <td>Nov 20<br>12:51–13:52</td>
+      <td>88-tok (+8 Tilt, still Scalar <code>Q∈R¹</code>); <code>121×73×37</code> mesh; Teacher OFF; Goal Smoothing</td>
+      <td>13 TD3 eps<br>6,260 trans.<br>60,152→64,032</td>
+      <td><span class="badge badge-fail">0.0% (0/13)</span><br>3/13 rollovers (23.1%); dist→8.83 m</td>
+      <td>Immediate collapse (<code>L_pred=0.000</code>, frozen near start). Directly motivated <strong>3-Vector 48-D Gaussian Decomposition</strong>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Verified On-Disk Checkpoint Metadata (Pre-3-Vector Archive)</h3>
+<table>
+  <thead>
+    <tr>
+      <th>Archived Checkpoint</th>
+      <th>Saved Keys</th>
+      <th class="num">Grad Updates</th>
+      <th class="ctr"><code>pos_embed</code></th>
+      <th class="ctr">Critic Head</th>
+      <th class="num">Actor Params</th>
+      <th class="num">Critic Params</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>backup_pre_pause/best_actor.pt</code> (Ep 188)</td>
+      <td><code>actor, critic, total_it</code> <em>(no opts)</em></td>
+      <td class="num">60,152</td>
+      <td class="ctr"><code>(1, 80, 256)</code></td>
+      <td class="ctr"><code>(1, 256)</code> Scalar</td>
+      <td class="num">2,386,421</td>
+      <td class="num">2,664,675</td>
+    </tr>
+    <tr>
+      <td><code>archive_pre_3vec/best_actor.pt</code> (Ep 13)</td>
+      <td><code>actor, critic, total_it</code> <em>(no opts)</em></td>
+      <td class="num">64,032</td>
+      <td class="ctr"><code>(1, 88, 256)</code></td>
+      <td class="ctr"><code>(1, 256)</code> Scalar</td>
+      <td class="num">2,396,917</td>
+      <td class="num">2,675,171</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout blue">
+  <strong>Early Attention Routing Proof (Run 1 &amp; Run 2):</strong> Even before Gaussian decomposition, dropping conditioning tokens 65–80 at the Transformer readout successfully forced cross-modal routing through Layer-2 attention: Run 1 routed <strong>62.2%</strong> of attention mass to conditioning tokens (<code>Goal = 61.6%, LADAR = 0.6%, Visual = 37.8%</code>), and Run 2 balanced to <code>Visual = 77.5%</code> across all three modalities. However, scalar <code>Q ∈ R¹</code> could not keep LADAR, Goal, and Tilt gradients balanced once Teacher BC was removed.
+</div>
+
+<div class="page-break"></div>
+
+<h2>2. Flagship Pre-Decomposed Run: Stall-Free 80-Token Scalar TD3 (Ep 1–180/188)</h2>
+<p>
+  After fixing Run 2's mid-episode GPU stall bug by moving all batch-128 RTX 3070 updates strictly between episodes, Run 3 trained cleanly from
+  scratch on <code>61×37×19</code> Marching Cubes caves (<code>8</code> Teacher warmup episodes: <code>5/8</code> wins, BC MSE <code>0.2207 → 0.0602</code>). Over the recorded
+  <code>180</code> pure-neural episodes in <code>backup_pre_pause/training_report.json</code> (and continuing to Ep 188 before pause), the policy
+  climbed rapidly with <strong>zero rollovers</strong>.
+</p>
+
+<div class="fig-box">
+  <img src="figures/fig1_pre3vec_ep1_180_curve.png" alt="Run 3 Learning Curve Ep 1-180" style="width:94%;">
+  <div class="fig-caption">
+    <strong>Figure 1:</strong> (Top) Rolling 10-ep and 25-ep Success Rate alongside rolling 25-ep Scalar Return across Episodes 1–180 of Run 3 (<code>backup_pre_pause/training_report.json</code>). (Bottom) Per-episode final distance to goal showing the stark bimodal split: 130 clean wins clustering tightly at <code>dist ≈ 0.54 m</code> (avg <code>20.3 s</code>) versus 50 timeouts stuck early at <code>4.5–7.8 m</code> (median <code>6.56 m</code> from an <code>8.0 m</code> start).
+  </div>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Episode Block</th>
+      <th class="num">N</th>
+      <th class="num">Wins (%)</th>
+      <th class="num">Rollovers</th>
+      <th class="num">Timeouts (%)</th>
+      <th class="num">Avg Win Time</th>
+      <th class="num">Avg TO Dist</th>
+      <th class="num">Avg Scalar Return</th>
+      <th class="num">End Grad Updates</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Ep 1 – 30</strong></td><td class="num">30</td><td class="num">14 (46.7%)</td><td class="num">0</td><td class="num">16 (53.3%)</td><td class="num">19.1 s</td><td class="num">6.09 m</td><td class="num">+10.01</td><td class="num">9,600</td></tr>
+    <tr><td><strong>Ep 31 – 60</strong></td><td class="num">30</td><td class="num">19 (63.3%)</td><td class="num">0</td><td class="num">11 (36.7%)</td><td class="num">20.3 s</td><td class="num">5.89 m</td><td class="num">+15.51</td><td class="num">19,200</td></tr>
+    <tr><td><strong>Ep 61 – 90</strong></td><td class="num">30</td><td class="num">23 (76.7%)</td><td class="num">0</td><td class="num">7 (23.3%)</td><td class="num">20.8 s</td><td class="num">5.46 m</td><td class="num">+18.90</td><td class="num">28,800</td></tr>
+    <tr class="highlight"><td><strong>Ep 91 – 120</strong></td><td class="num">30</td><td class="num"><strong>25 (83.3%)</strong></td><td class="num">0</td><td class="num">5 (16.7%)</td><td class="num">20.6 s</td><td class="num">4.93 m</td><td class="num"><strong>+20.58</strong></td><td class="num">38,392</td></tr>
+    <tr class="highlight"><td><strong>Ep 121 – 150</strong></td><td class="num">30</td><td class="num"><strong>25 (83.3%)</strong></td><td class="num">0</td><td class="num">5 (16.7%)</td><td class="num">20.4 s</td><td class="num">6.98 m</td><td class="num">+19.87</td><td class="num">47,992</td></tr>
+    <tr><td><strong>Ep 151 – 180</strong></td><td class="num">30</td><td class="num">24 (80.0%)</td><td class="num">0</td><td class="num">6 (20.0%)</td><td class="num">19.9 s</td><td class="num">5.78 m</td><td class="num">+19.48</td><td class="num">57,592</td></tr>
+    <tr class="total-row"><td><strong>Total (Ep 1–180)</strong></td><td class="num">180</td><td class="num"><strong>130 (72.2%)</strong></td><td class="num"><strong>0 (0.0%)</strong></td><td class="num">50 (27.8%)</td><td class="num"><strong>20.3 s</strong></td><td class="num">6.02 m</td><td class="num">+17.39</td><td class="num">57,592 <em>(60,152 @188)</em></td></tr>
+  </tbody>
+</table>
+
+<ul>
+  <li><strong>Rapid Early Convergence:</strong> Reached <code>80%</code> SR10 by Ep 95 (<code>1 hr 10 min</code>, <code>61,831</code> transitions), plateaued at <code>83.3%</code> across Ep 91–150, and hit <code>100.0%</code> SR10 (<code>19.6 s</code> avg) at the Ep 188 pause (<code>2 hr 18 min</code>).</li>
+  <li><strong>Hidden Fragility in Failure Distances:</strong> Unlike the later 5-phase policy that fails near the goal or mid-tunnel, almost every Run 3 failure stalled immediately near the start (<code>4.9–7.0 m</code> from goal) on coarse <code>61×37×19</code> voxel ledges—never recovering once wedged.</li>
+</ul>
+
+<div class="page-break"></div>
+
+<h2>3. Cross-Run Comparison &amp; The Train-vs-Eval Reality Gap</h2>
+<p>
+  When the user ran the saved Ep 188 checkpoint live in Gazebo GUI (<code>eval.launch.py</code>), real-world performance dropped to
+  <strong><code>50–60%</code></strong> versus the <code>83–100%</code> reported during training. Auditing both pipelines uncovered four
+  structural mismatches plus an empty-buffer resume bug that damaged weights on restart.
+</p>
+
+<div class="fig-box">
+  <img src="figures/fig2_pre3vec_runs_and_gap.png" alt="All Pre-Decomposed Runs and Train-vs-Eval Gap" style="width:97%;">
+  <div class="fig-caption">
+    <strong>Figure 2:</strong> (A) Success rate comparison across all pre-Gaussian-decomposed training runs and post-pause evaluations, highlighting the jump from Run 2's stalled <code>w0</code> (0%) to Run 3's stall-free plateau (83–84%), the real Gazebo eval drop (43–60%), and Run 4's complete collapse (0%). (B) Run 3 block-by-block win rate and completion time progression (0 rollovers across all six 30-ep blocks).
+  </div>
+</div>
+
+<h3>Diagnosed Train-vs-Eval Mismatches (Audited 2026-11-20 03:24 +03)</h3>
+<table>
+  <thead>
+    <tr>
+      <th style="width:18%;">Dimension</th>
+      <th style="width:36%;">Training Loop (<code>nav_env.py</code>)</th>
+      <th style="width:46%;">Legacy Gazebo Eval (<code>policy_node.py</code> + <code>eval.launch.py</code>)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Active Controller</strong></td>
+      <td>100% pure neural network (on master <code>w0</code>)</td>
+      <td><strong>75% hand-coded Teacher "safety shield" override</strong> whenever any obstacle was within <code>0.55 m</code>—constantly hijacking steering inside dense caves.</td>
+    </tr>
+    <tr>
+      <td><strong>Control Clock</strong></td>
+      <td>Strictly locked to <code>0.10 s</code> simulated <code>/clock</code> per substep</td>
+      <td>Wall-clock <code>0.10 s</code> timer while Gazebo rendered on CPU (<code>llvmpipe</code>) slower than real time, distorting control step spacing.</td>
+    </tr>
+    <tr>
+      <td><strong>Physics Step</strong></td>
+      <td><code>0.002 s</code> (<code>terrain_fast.sdf</code>)</td>
+      <td><code>0.001 s</code> (<code>terrain_base.sdf</code>), altering contact and suspension dynamics.</td>
+    </tr>
+    <tr>
+      <td><strong>Metric Window &amp; Resume</strong></td>
+      <td>Headline <code>90–100%</code> used noisy 10-ep window (true last-100 was <code>83–84%</code>); replay buffer was <strong>not persisted</strong> across pauses.</td>
+      <td>A 3-minute resume run at <code>03:19–03:22</code> trained on an empty buffer (~64–200 transitions), degrading weights to <strong><code>3/7</code> (<code>42.9%</code>)</strong> in pure-NN headless eval before restoring <code>backup_pre_pause</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Key Pre-Decomposition Fixes That Carried Forward</h3>
+<ul>
+  <li><strong>Removed Eval Teacher Shield &amp; Locked Sim-Time Clock:</strong> Aligned <code>policy_node.py</code>, <code>perlin_course_manager.py</code>, and <code>terrain_base.sdf</code> with training physics so eval numbers reflect true pure-NN capability.</li>
+  <li><strong>Eliminated Mid-Episode GPU Stalls:</strong> Moving TD3 bursts strictly between episodes (Run 2 → Run 3) lifted <code>w0</code> immediately from <code>0% → 72.2%</code>.</li>
+  <li><strong>Identified Need for Persistent Replay Buffers &amp; Optimizers:</strong> The <code>03:19</code> empty-buffer degradation directly motivated our later persistent 60k <code>.npy</code> replay buffer + AdamW checkpointing.</li>
+</ul>
+
+<div class="page-break"></div>
+
+<h2>4. Run 4 Collapse (<code>archive_pre_3vec</code>) &amp; Why Gaussian Decomposition Was Born</h2>
+<p>
+  On 2026-11-20 (<code>12:51–13:52 +03</code>), the terrain was upgraded to an <code>8×</code> denser mesh (<code>121×73×37</code>) to eliminate low-poly voxel
+  snags, 8 Tilt IMU tokens were appended (<code>80 → 88</code> tokens), the Teacher was turned off completely, and Goal-Gaussian observation smoothing
+  (<code>s: 1.0 → 0.5 → 0.1</code> decaying by <code>0.003/ep</code>) was tested from Ep 188 weights—<strong>still using the single scalar Critic
+  (<code>Q ∈ R¹</code>)</strong>. Within 13 episodes (<code>60,152 → 63,904</code> updates), the policy collapsed completely.
+</p>
+
+<div class="fig-box">
+  <img src="figures/fig3_pre3vec_collapse_anatomy.png" alt="Anatomy of archive_pre_3vec Collapse" style="width:97%;">
+  <div class="fig-caption">
+    <strong>Figure 3:</strong> Episode-by-episode collapse of Run 4 (<code>archive_pre_3vec/training_report.json</code>, Ep 1–13). (A) Scalar episode return plunged from <code>+1.62</code> to <code>−19.33</code> with <code>0/13</code> wins and <code>3/13</code> early rollovers (<code>23.1%</code>). (B) Final distance drifted <em>away</em> from the goal (<code>5.42 m → 8.83 m</code>) as <code>L_pred</code> collapsed to <code>0.0000</code> despite decaying Goal-Gaussian smoothing (<code>0.100 → 0.064</code>).
+  </div>
+</div>
+
+<h3>Episode-by-Episode Log (<code>archive_pre_3vec/training_report.json</code>)</h3>
+<style>.c-tbl td, .c-tbl th { padding: 2.5px 4.5px; font-size: 7.0pt; }</style>
+<table class="c-tbl">
+  <thead>
+    <tr>
+      <th class="ctr">Ep</th><th class="ctr">1</th><th class="ctr">2</th><th class="ctr">3</th><th class="ctr">4</th><th class="ctr">5</th><th class="ctr">6</th><th class="ctr">7</th><th class="ctr">8</th><th class="ctr">9</th><th class="ctr">10</th><th class="ctr">11</th><th class="ctr">12</th><th class="ctr">13</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Outcome</strong></td><td class="ctr">TO</td><td class="ctr">TO</td><td class="ctr" style="color:#991b1b;font-weight:700;">ROLL</td><td class="ctr">TO</td><td class="ctr" style="color:#991b1b;font-weight:700;">ROLL</td><td class="ctr">TO</td><td class="ctr">TO</td><td class="ctr">TO</td><td class="ctr">TO</td><td class="ctr">TO</td><td class="ctr" style="color:#991b1b;font-weight:700;">ROLL</td><td class="ctr">TO</td><td class="ctr">TO</td></tr>
+    <tr><td><strong>Steps / Sim s</strong></td><td class="ctr">110/33s</td><td class="ctr">110/33s</td><td class="ctr">29/8.7s</td><td class="ctr">110/33s</td><td class="ctr">74/22s</td><td class="ctr">110/33s</td><td class="ctr">110/33s</td><td class="ctr">110/33s</td><td class="ctr">110/33s</td><td class="ctr">110/33s</td><td class="ctr">12/3.6s</td><td class="ctr">110/33s</td><td class="ctr">110/33s</td></tr>
+    <tr><td><strong>Final Dist</strong></td><td class="ctr">7.16m</td><td class="ctr">5.42m</td><td class="ctr">6.32m</td><td class="ctr">7.35m</td><td class="ctr">8.80m</td><td class="ctr">8.28m</td><td class="ctr">7.46m</td><td class="ctr">7.42m</td><td class="ctr">8.53m</td><td class="ctr">7.32m</td><td class="ctr">7.92m</td><td class="ctr">7.30m</td><td class="ctr">8.83m</td></tr>
+    <tr><td><strong>Return</strong></td><td class="ctr">−1.98</td><td class="ctr">+1.62</td><td class="ctr">−7.61</td><td class="ctr">−2.26</td><td class="ctr">−14.37</td><td class="ctr">−3.72</td><td class="ctr">−9.20</td><td class="ctr">−1.95</td><td class="ctr">−4.17</td><td class="ctr">−16.63</td><td class="ctr">−10.05</td><td class="ctr">−19.33</td><td class="ctr">−11.08</td></tr>
+    <tr><td><strong>Goal Smooth</strong></td><td class="ctr">0.100</td><td class="ctr">0.097</td><td class="ctr">0.094</td><td class="ctr">0.091</td><td class="ctr">0.088</td><td class="ctr">0.085</td><td class="ctr">0.082</td><td class="ctr">0.079</td><td class="ctr">0.076</td><td class="ctr">0.073</td><td class="ctr">0.070</td><td class="ctr">0.067</td><td class="ctr">0.064</td></tr>
+  </tbody>
+</table>
+
+<h3>Four Mathematical Failure Modes Diagnosed (Leading Directly to v3 3-Vector TD3)</h3>
+<ol style="margin:4px 0 7px 18px; padding:0;">
+  <li><strong>Observation Smoothing ≠ Action-Space Exploration:</strong> Perturbing the Goal Gaussian alters observation <code>o</code> rather than action <code>a</code>; TD3's critic needs diverse actions around <code>μ(o)</code> to estimate <code>∇_a Q(o, a)</code> accurately.</li>
+  <li><strong>Trivial Constant-Policy Collapse (<code>L_pred = 0</code>):</strong> Without Teacher BC, any constant output <code>μ(o) ≡ c</code> achieves the global minimum <code>L_pred = 0</code>, locking the Actor near <code>7.4–8.8 m</code> once <code>tanh</code> saturates.</li>
+  <li><strong>Scalar Reward Conflation (<code>Q ∈ R¹</code>):</strong> Collapsing Goal progress, Tilt stability, and Wall Proximity into one scalar value hid which objective caused negative returns—making it impossible to balance steep 3D rock slopes against narrow cave walls.</li>
+  <li><strong>Uncalibrated Covariate Shift &amp; Empty Buffer:</strong> Appending randomly initialized Tilt weights + denser <code>121×73×37</code> meshes + moved LiDAR height onto Ep 188 weights without persisted replay data immediately destabilized the scalar Critic.</li>
+</ol>
+
+<div class="callout red">
+  <strong>Historical Turning Point (2026-11-20 16:50 +03):</strong> Immediately after this 13-episode collapse, the scalar critic was retired in favor of the
+  <strong>3-Vector 48-D Gaussian Decomposed Critic</strong> (<code>Q_goal ∈ R¹⁶</code>, <code>Q_tilt ∈ R¹⁶</code>, <code>Q_prox ∈ R¹⁶</code>), analytical
+  jitter loss, and a <code>4×</code> larger 4-start arena—laying the mathematical foundation that ultimately passed all 5 curriculum phases and achieved
+  <strong>88.0% (22/25, 0 rollovers)</strong> real-time validation in Flagship Ep 860.
+</div>
+
+</body>
+</html>

@@ -1,0 +1,146 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" >
+
+    <xacro:include filename="inertial_macros.xacro" />
+    <xacro:include filename="gazebo_control.xacro" />
+
+    <material name="white"><color rgba="0.95 0.95 0.95 1" /></material>
+    <material name="orange"><color rgba="1.0 0.42 0.1 1" /></material>
+    <material name="blue"><color rgba="0.18 0.38 0.92 1" /></material>
+    <material name="dark_gray"><color rgba="0.18 0.18 0.20 1" /></material>
+    <material name="black"><color rgba="0.06 0.06 0.06 1" /></material>
+    <material name="red"><color rgba="0.9 0.12 0.12 1" /></material>
+
+    <link name="base_link"/>
+
+    <joint name="base_footprint_joint" type="fixed">
+        <parent link="base_link"/>
+        <child link="base_footprint"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+    <link name="base_footprint"/>
+
+    <!-- 4-wheel car chassis with 6.0cm ground clearance (breakover angle 23 deg >> 10 deg max slope) -->
+    <joint name="chassis_joint" type="fixed">
+        <parent link="base_link"/>
+        <child link="chassis"/>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+    </joint>
+
+    <link name="chassis">
+        <visual>
+            <origin xyz="0 0 0.055" rpy="0 0 0"/>
+            <geometry>
+                <box size="0.34 0.22 0.10"/>
+            </geometry>
+            <material name="white"/>
+        </visual>
+        <collision>
+            <origin xyz="0 0 0.055" rpy="0 0 0"/>
+            <geometry>
+                <box size="0.34 0.22 0.10"/>
+            </geometry>
+        </collision>
+        <xacro:inertial_box mass="1.5" x="0.34" y="0.22" z="0.10">
+            <origin xyz="0 0 0.04" rpy="0 0 0"/>
+        </xacro:inertial_box>
+    </link>
+
+    <!-- ==================== REAR WHEELS (x = -0.14, y = +/-0.15, r = 0.055) ==================== -->
+
+    <joint name="rear_left_wheel_joint" type="continuous">
+        <parent link="chassis"/>
+        <child link="rear_left_wheel"/>
+        <origin xyz="-0.14 0.15 0" rpy="-${pi/2} 0 0"/>
+        <axis xyz="0 0 1"/>
+    </joint>
+
+    <link name="rear_left_wheel">
+        <visual><geometry><cylinder radius="0.055" length="0.04"/></geometry><material name="blue"/></visual>
+        <collision><geometry><cylinder radius="0.055" length="0.04"/></geometry></collision>
+        <xacro:inertial_cylinder mass="0.2" length="0.04" radius="0.055"><origin xyz="0 0 0" rpy="0 0 0"/></xacro:inertial_cylinder>
+    </link>
+
+    <joint name="rear_right_wheel_joint" type="continuous">
+        <parent link="chassis"/>
+        <child link="rear_right_wheel"/>
+        <origin xyz="-0.14 -0.15 0" rpy="-${pi/2} 0 0"/>
+        <axis xyz="0 0 1"/>
+    </joint>
+
+    <link name="rear_right_wheel">
+        <visual><geometry><cylinder radius="0.055" length="0.04"/></geometry><material name="blue"/></visual>
+        <collision><geometry><cylinder radius="0.055" length="0.04"/></geometry></collision>
+        <xacro:inertial_cylinder mass="0.2" length="0.04" radius="0.055"><origin xyz="0 0 0" rpy="0 0 0"/></xacro:inertial_cylinder>
+    </link>
+
+    <!-- ==================== FRONT STEERABLE WHEELS (x = +0.14, y = +/-0.15, r = 0.055) ==================== -->
+
+    <joint name="front_left_wheel_steering_joint" type="revolute">
+        <parent link="chassis"/>
+        <child link="front_left_wheel_steering_link"/>
+        <origin xyz="0.14 0.15 0" rpy="0 0 0"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="-0.70" upper="0.70" effort="25.0" velocity="4.0"/>
+    </joint>
+
+    <link name="front_left_wheel_steering_link">
+        <visual><geometry><cylinder radius="0.015" length="0.04"/></geometry><material name="dark_gray"/></visual>
+        <xacro:inertial_cylinder mass="0.08" length="0.04" radius="0.015"><origin xyz="0 0 0" rpy="0 0 0"/></xacro:inertial_cylinder>
+    </link>
+
+    <joint name="front_left_wheel_joint" type="continuous">
+        <parent link="front_left_wheel_steering_link"/>
+        <child link="front_left_wheel"/>
+        <origin xyz="0 0 0" rpy="-${pi/2} 0 0"/>
+        <axis xyz="0 0 1"/>
+    </joint>
+
+    <link name="front_left_wheel">
+        <visual><geometry><cylinder radius="0.055" length="0.04"/></geometry><material name="orange"/></visual>
+        <collision><geometry><cylinder radius="0.055" length="0.04"/></geometry></collision>
+        <xacro:inertial_cylinder mass="0.2" length="0.04" radius="0.055"><origin xyz="0 0 0" rpy="0 0 0"/></xacro:inertial_cylinder>
+    </link>
+
+    <joint name="front_right_wheel_steering_joint" type="revolute">
+        <parent link="chassis"/>
+        <child link="front_right_wheel_steering_link"/>
+        <origin xyz="0.14 -0.15 0" rpy="0 0 0"/>
+        <axis xyz="0 0 1"/>
+        <limit lower="-0.70" upper="0.70" effort="25.0" velocity="4.0"/>
+    </joint>
+
+    <link name="front_right_wheel_steering_link">
+        <visual><geometry><cylinder radius="0.015" length="0.04"/></geometry><material name="dark_gray"/></visual>
+        <xacro:inertial_cylinder mass="0.08" length="0.04" radius="0.015"><origin xyz="0 0 0" rpy="0 0 0"/></xacro:inertial_cylinder>
+    </link>
+
+    <joint name="front_right_wheel_joint" type="continuous">
+        <parent link="front_right_wheel_steering_link"/>
+        <child link="front_right_wheel"/>
+        <origin xyz="0 0 0" rpy="-${pi/2} 0 0"/>
+        <axis xyz="0 0 1"/>
+    </joint>
+
+    <link name="front_right_wheel">
+        <visual><geometry><cylinder radius="0.055" length="0.04"/></geometry><material name="orange"/></visual>
+        <collision><geometry><cylinder radius="0.055" length="0.04"/></geometry></collision>
+        <xacro:inertial_cylinder mass="0.2" length="0.04" radius="0.055"><origin xyz="0 0 0" rpy="0 0 0"/></xacro:inertial_cylinder>
+    </link>
+
+    <gazebo reference="rear_left_wheel"><mu1>1.4</mu1><mu2>1.4</mu2></gazebo>
+    <gazebo reference="rear_right_wheel"><mu1>1.4</mu1><mu2>1.4</mu2></gazebo>
+    <gazebo reference="front_left_wheel"><mu1>1.4</mu1><mu2>1.4</mu2></gazebo>
+    <gazebo reference="front_right_wheel"><mu1>1.4</mu1><mu2>1.4</mu2></gazebo>
+
+    <!-- Body-frame IMU / Tilt sensor mounted on chassis center -->
+    <gazebo reference="chassis">
+        <sensor name="tilt_imu" type="imu">
+            <always_on>true</always_on>
+            <update_rate>20</update_rate>
+            <topic>imu</topic>
+            <gz_frame_id>chassis</gz_frame_id>
+        </sensor>
+    </gazebo>
+
+</robot>

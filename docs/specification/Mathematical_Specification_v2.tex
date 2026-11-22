@@ -1,0 +1,387 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage[margin=1.0in]{geometry}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{parskip}
+
+% Typography & Colors matching original specification style
+\definecolor{HeadingBlue}{HTML}{1B436B}
+\definecolor{SubTitleGray}{HTML}{55606E}
+\definecolor{RuleBlue}{HTML}{1B436B}
+
+\renewcommand{\familydefault}{\sfdefault}
+
+\titleformat{\section}
+  {\Large\bfseries\color{HeadingBlue}}
+  {\thesection}{0.75em}{}
+\titleformat{\subsection}
+  {\large\bfseries\color{HeadingBlue}}
+  {\thesubsection}{0.75em}{}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=HeadingBlue,
+  urlcolor=HeadingBlue
+}
+
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator{\softmax}{softmax}
+\DeclareMathOperator{\Concat}{Concat}
+\DeclareMathOperator{\LayerNorm}{LayerNorm}
+\DeclareMathOperator{\MHA}{MHA}
+\DeclareMathOperator{\Attn}{Attn}
+\DeclareMathOperator{\FFN}{FFN}
+\DeclareMathOperator{\clip}{clip}
+\DeclareMathOperator{\sg}{sg}
+
+\begin{document}
+
+% ==================== TITLE HEADER ====================
+{\noindent\huge\bfseries\color{HeadingBlue}
+Mathematical Specification of a Multimodal\\[0.2em]
+Transformer-Based Deterministic Actor--Critic\\[0.2em]
+Architecture for Four-Wheeled Robot Navigation\par}
+
+\vspace{0.5em}
+{\noindent\normalsize\color{SubTitleGray}
+Revised Formal Architecture Definition (v2): 80-Token Multimodal Attention Routing,\\
+Exponential LADAR \& Circular Gaussian Goal Octants, 3D Perlin Terrain Formulation,\\
+Receding-Horizon Execution, and Twin-Delayed (TD3) Training Regimen\par}
+
+\vspace{0.6em}
+\noindent{\color{RuleBlue}\rule{\linewidth}{1.1pt}}
+\vspace{0.6em}
+
+% ==================== SECTION 1 ====================
+\section{System Overview and Problem Formulation}
+
+Consider an autonomous four-wheeled, Ackermann-steered mobile robot navigating toward a target position across a procedurally generated \textbf{three-dimensional (3D) Perlin-noise terrain mesh} characterized by continuous elevation variations (gentle hills, valleys, ridges, and overhangs) and a \textbf{low likelihood of topological dead-ends}. Because the terrain minimizes dead-end aliasing, local reactive and short-horizon trajectory planning from instantaneous multimodal observations is well-formulated as a discrete-time Markov Decision Process (MDP).
+
+The controller operates in a \textbf{receding-horizon} fashion at a macro-decision period of $\Delta T = 0.3\text{ s}$ (indexed by decision epoch $\tau \in \mathbb{N}_0$, corresponding to physical time $t_\tau = 0.3\tau\text{ s}$). At each decision epoch, the policy outputs a $1.0\text{ s}$ control trajectory discretized at fine intervals of $\Delta t = 0.1\text{ s}$ ($10$ motor--steering pairs total). Only the first $\Delta T = 0.3\text{ s}$ ($3$ consecutive actuator pairs) is executed on the robot; the remaining $0.7\text{ s}$ ($7$ actuator pairs) serves as an explicit future lookahead prediction trained via overlapping temporal self-supervision.
+
+At time $t$, the sensory observation is the tuple
+\begin{equation}
+  o_t = (D_t,\, \mathbf{r}_t,\, \mathbf{g}_t),
+\end{equation}
+where:
+\begin{itemize}[leftmargin=1.5em, itemsep=0.35em]
+  \item $D_t \in \mathbb{R}^{128 \times 128}$ denotes the single-channel depth image captured by the front-mounted depth camera at constant spatial resolution $128 \times 128$ (optionally pre-conditioned via an exponential foreground-contrast mapping $D^{\text{exp}}_{t;i,j} = \exp(-k_d(D_{t;i,j} - d_{\text{near}})) \in (0, 1]$ on valid depth returns);
+  \item $\mathbf{r}_t = (r_{t,1}, \dots, r_{t,256})^\top \in \mathbb{R}_{>0}^{256}$ denotes the $256$-ray LADAR range array measured along $256$ uniformly spaced angular rays with unit direction vectors $\{\mathbf{u}_k\}_{k=1}^{256}$ in the robot's body reference frame;
+  \item $\mathbf{g}_t = \mathbf{p}_{\text{goal}} - \mathbf{p}_t$ denotes the relative displacement vector from the robot's current center position $\mathbf{p}_t$ to its target position $\mathbf{p}_{\text{goal}}$, expressed in the robot's reference frame.
+\end{itemize}
+
+The control and learning system comprises an actor network and twin critic networks trained under a Twin-Delayed Deterministic Policy Gradient (TD3) regimen:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.35em]
+  \item \textbf{Actor Network} $\mu_\theta : o_t \mapsto \mathbf{u}_t = (\mathbf{a}_t^{\text{exec}},\, \hat{\mathbf{a}}_{t+0.3}^{\text{pred}}) \in \mathbb{R}^{6} \times \mathbb{R}^{14}$ (jointly $\mathbb{R}^{20}$), parameterized by $\theta$, which maps sensory inputs to both the immediate $0.3\text{ s}$ executed control trajectory $\mathbf{a}_t^{\text{exec}} \in \mathbb{R}^6$ and the $0.7\text{ s}$ lookahead prediction $\hat{\mathbf{a}}_{t+0.3}^{\text{pred}} \in \mathbb{R}^{14}$ over $[t+0.3\text{ s}, t+1.0\text{ s})$.
+  \item \textbf{Twin Critic Networks} $Q_{\phi_1}, Q_{\phi_2} : (o_t,\, \mathbf{a}_t^{\text{exec}}) \mapsto \mathbb{R}$, parameterized by $\phi_1, \phi_2$, which share an isomorphic convolutional--transformer--perceptron structure with the actor and evaluate the expected discounted return of executing the $6$-dimensional immediate control sequence $\mathbf{a}_t^{\text{exec}}$ from observation $o_t$.
+\end{enumerate}
+
+% ==================== SECTION 2 ====================
+\section{Actor Network Architecture ($\mu_\theta$)}
+
+The actor network is composed of four sequential functional stages: (i) a two-stage full-channel convolutional and $4 \times 4$ average-pooling depth encoder yielding $64$ spatial visual tokens, (ii) multimodal assembly with $8$ exponentially transformed LADAR octant tokens, $8$ circular Gaussian goal octant tokens, and $80$ learnable positional embeddings, (iii) a two-layer multi-head Transformer encoder that discards the $16$ LADAR/goal tokens after Layer~2 attention to force cross-modal routing into the $64$ visual readout scalars, and (iv) a five-hidden-layer multi-layer perceptron (MLP) producing the $20$-dimensional receding-horizon output.
+
+\subsection{Convolutional Depth Feature Extractor}
+
+Let $\sigma(\cdot)$ denote an element-wise nonlinear activation function applied after each convolutional layer. To preserve spatial dimensions prior to each $4 \times 4$ pooling stage so that the final feature map has exact dimensions $8 \times 8 \times 256$, both convolutional layers operate with unit stride ($S = 1$) and symmetric zero-padding of width $P = 1$.
+
+\textbf{Convolutional Layer 1.} The input depth map $D_t \in \mathbb{R}^{128 \times 128}$ is zero-padded to $\widetilde{D}_t$ (with $\widetilde{D}_{t;p,q} = 0$ outside $\{1,\dots,128\}^2$) and convolved with $16$ distinct kernels $K_c^{(1)} \in \mathbb{R}^{3 \times 3}$ ($c \in \{1,\dots,16\}$) and scalar biases $b_c^{(1)} \in \mathbb{R}$:
+\begin{equation}
+  Z^{(1)}_{i,j,c} = \sigma\!\left(\sum_{u=-1}^{1}\sum_{v=-1}^{1} K^{(1)}_{u,v,c}\,\widetilde{D}_{t;\,i+u,\,j+v} + b^{(1)}_c\right),
+  \qquad i,j \in \{1,\dots,128\},\; c \in \{1,\dots,16\},
+\end{equation}
+producing the tensor $Z^{(1)} \in \mathbb{R}^{128 \times 128 \times 16}$.
+
+\textbf{Average Pooling Layer 1 ($4 \times 4$ Neighborhood).} Non-overlapping $4 \times 4$ spatial average pooling (stride $4$) is applied independently to each of the $16$ channels:
+\begin{equation}
+  P^{(1)}_{i,j,c} = \frac{1}{16}\sum_{u=0}^{3}\sum_{v=0}^{3} Z^{(1)}_{4(i-1)+1+u,\;4(j-1)+1+v,\;c},
+  \qquad i,j \in \{1,\dots,32\},\; c \in \{1,\dots,16\},
+\end{equation}
+yielding $P^{(1)} \in \mathbb{R}^{32 \times 32 \times 16}$.
+
+\textbf{Convolutional Layer 2 (Full $3 \times 3 \times 16$ Cross-Channel Expansion).} Unlike depthwise-grouped convolution, each of the $256$ output channels $q \in \{1,\dots,256\}$ applies a full $3 \times 3 \times 16$ kernel $K^{(2)}_q \in \mathbb{R}^{3 \times 3 \times 16}$ across \emph{all} $16$ input channels of the zero-padded feature map $\widetilde{P}^{(1)}$ ($P = 1, S = 1$), enabling complete cross-channel spatial feature mixing:
+\begin{equation}
+  Z^{(2)}_{i,j,q} = \sigma\!\left(\sum_{c=1}^{16}\sum_{u=-1}^{1}\sum_{v=-1}^{1} K^{(2)}_{u,v,c,q}\,\widetilde{P}^{(1)}_{i+u,\,j+v,\,c} + b^{(2)}_q\right),
+  \qquad i,j \in \{1,\dots,32\},\; q \in \{1,\dots,256\},
+\end{equation}
+yielding $Z^{(2)} \in \mathbb{R}^{32 \times 32 \times 256}$.
+
+\textbf{Average Pooling Layer 2 ($4 \times 4$ Neighborhood).} A second non-overlapping $4 \times 4$ average pooling layer (stride $4$) downsamples each of the $256$ feature maps:
+\begin{equation}
+  P^{(2)}_{i,j,q} = \frac{1}{16}\sum_{u=0}^{3}\sum_{v=0}^{3} Z^{(2)}_{4(i-1)+1+u,\;4(j-1)+1+v,\;q},
+  \qquad i,j \in \{1,\dots,8\},\; q \in \{1,\dots,256\},
+\end{equation}
+producing the final convolutional feature tensor $P^{(2)} \in \mathbb{R}^{8 \times 8 \times 256}$.
+
+\subsection{Multimodal 80-Token Embedding and Learnable Positional Encodings}
+
+\textbf{Visual Spatial Tokenization ($64$ Tokens).} The tensor $P^{(2)} \in \mathbb{R}^{8 \times 8 \times 256}$ is partitioned across its $8 \times 8 = 64$ spatial locations into $64$ token vectors of dimension $d_{\text{model}} = 256$. Using row-major indexing $n = 8(i-1) + j \in \{1,\dots,64\}$:
+\begin{equation}
+  \mathbf{x}_n = \left(P^{(2)}_{i,j,1},\, P^{(2)}_{i,j,2},\, \dots,\, P^{(2)}_{i,j,256}\right)^\top \in \mathbb{R}^{256},
+  \qquad n \in \{1,\dots,64\}.
+\end{equation}
+
+\textbf{Exponential LADAR Octant Tokenization ($8$ Tokens).} Rather than feeding raw unbounded meter distances directly into attention, each of the $256$ LADAR range measurements $r_{t,k} > 0$ is first passed through a bounded exponential proximity function ($\alpha > 0$):
+\begin{equation}
+  \tilde{r}_{t,k} = \exp(-\alpha\, r_{t,k}) \in (0, 1], \qquad k \in \{1,\dots,256\}.
+\end{equation}
+This bounds all inputs to $(0, 1]$ and concentrates gradient sensitivity on nearby obstacles while compressing distant background walls toward $0$. The vector $\tilde{\mathbf{r}}_t \in (0,1]^{256}$ is partitioned into $8$ contiguous $45^\circ$ angular octant slices $\tilde{\mathbf{r}}_t^{(m)} = (\tilde{r}_{t,\,32(m-1)+1}, \dots, \tilde{r}_{t,\,32m})^\top \in \mathbb{R}^{32}$ ($m \in \{1,\dots,8\}$) and projected into $\mathbb{R}^{256}$ via a shared learned linear embedding $W_{\text{lidar}} \in \mathbb{R}^{256 \times 32}$, $\mathbf{b}_{\text{lidar}} \in \mathbb{R}^{256}$:
+\begin{equation}
+  \mathbf{x}_{64+m} = W_{\text{lidar}}\,\tilde{\mathbf{r}}_t^{(m)} + \mathbf{b}_{\text{lidar}} \in \mathbb{R}^{256},
+  \qquad m \in \{1,\dots,8\}.
+\end{equation}
+
+\textbf{Circular Gaussian Goal Octant Tokenization ($8$ Tokens).} Assuming $\mathbf{g}_t \neq \mathbf{0}$, let $k^* \in \{1,\dots,256\}$ denote the LADAR ray most closely aligned with the target displacement vector $\mathbf{g}_t$ under cosine similarity:
+\begin{equation}
+  k^* = \argmax_{k \in \{1,\dots,256\}} \frac{\mathbf{u}_k^\top \mathbf{g}_t}{\|\mathbf{u}_k\|_2\,\|\mathbf{g}_t\|_2}.
+\end{equation}
+Define the circular angular bin distance $d_{\text{circ}}(k, k^*) = \min(|k - k^*|,\, 256 - |k - k^*|)$ across the $360^\circ$ ring, and let the standard deviation scale proportionally with target distance $\|\mathbf{g}_t\|_2$, clamped for numerical stability:
+\begin{equation}
+  \sigma_t = \clip\!\left(c\,\|\mathbf{g}_t\|_2,\; \sigma_{\min},\; \sigma_{\max}\right), \qquad c > 0,\; 0 < \sigma_{\min} < \sigma_{\max}.
+\end{equation}
+The $256$-dimensional unit-peak circular Gaussian goal distribution $\mathbf{p}_t^{\text{goal}} \in (0, 1]^{256}$ is defined by
+\begin{equation}
+  \left(\mathbf{p}_t^{\text{goal}}\right)_k = \exp\!\left(-\frac{d_{\text{circ}}(k, k^*)^2}{2\sigma_t^2}\right),
+  \qquad k \in \{1,\dots,256\}.
+\end{equation}
+This smooth representation simultaneously encodes \emph{target bearing} (via peak location $k^*$) and \emph{target distance} (via spread $\sigma_t$: wide angular tolerance when far away, sharp directional peak when approaching the target). Partitioning $\mathbf{p}_t^{\text{goal}}$ into $8$ contiguous $45^\circ$ octants $\mathbf{p}_t^{\text{goal},(m)} \in \mathbb{R}^{32}$ ($m \in \{1,\dots,8\}$) and projecting via a shared learned linear layer $W_{\text{goal}} \in \mathbb{R}^{256 \times 32}$, $\mathbf{b}_{\text{goal}} \in \mathbb{R}^{256}$ produces $8$ goal tokens:
+\begin{equation}
+  \mathbf{x}_{72+m} = W_{\text{goal}}\,\mathbf{p}_t^{\text{goal},(m)} + \mathbf{b}_{\text{goal}} \in \mathbb{R}^{256},
+  \qquad m \in \{1,\dots,8\}.
+\end{equation}
+
+\textbf{Multimodal Sequence Assembly with $80$ Learnable Positional Embeddings.} Stacking all $64$ visual, $8$ LADAR, and $8$ goal tokens and adding a learnable positional and modality embedding matrix $E_{\text{pos}} \in \mathbb{R}^{80 \times 256}$ yields the Transformer input matrix of sequence length $N = 80$ and embedding width $d_{\text{model}} = 256$:
+\begin{equation}
+  X^{(0)} = \begin{bmatrix}
+    \mathbf{x}_1^\top \\ \vdots \\ \mathbf{x}_{64}^\top \\
+    \mathbf{x}_{65}^\top \\ \vdots \\ \mathbf{x}_{72}^\top \\
+    \mathbf{x}_{73}^\top \\ \vdots \\ \mathbf{x}_{80}^\top
+  \end{bmatrix} + E_{\text{pos}} \;\in\; \mathbb{R}^{80 \times 256}.
+\end{equation}
+The learnable matrix $E_{\text{pos}}$ uniquely anchors each of the $64$ 2D depth patches and each of the $16$ compass-octant tokens, preventing rank-$1$ query collapse even when the depth frame is spatially uniform.
+
+\subsection{Two-Layer Transformer Encoder with Attention-Forced Conditioning Readout}
+
+Both Transformer layers ($l \in \{1, 2\}$) use $H = 6$ parallel attention heads with symmetric projection dimensions $d_q = d_k = d_v = 128$ per head and output projection $W_O^{(l)} \in \mathbb{R}^{768 \times 256}$.
+
+\textbf{Transformer Layer 1 (Full $80$-Token Self-Attention and FFN).} For each head $h \in \{1,\dots,6\}$ with learned matrices $W_Q^{(1,h)}, W_K^{(1,h)}, W_V^{(1,h)} \in \mathbb{R}^{256 \times 128}$:
+\begin{equation}
+  Q^{(1,h)} = X^{(0)} W_Q^{(1,h)},\qquad
+  K^{(1,h)} = X^{(0)} W_K^{(1,h)},\qquad
+  V^{(1,h)} = X^{(0)} W_V^{(1,h)} \;\in\; \mathbb{R}^{80 \times 128},
+\end{equation}
+\begin{equation}
+  \Attn^{(1,h)}\!\left(X^{(0)}\right) = \softmax\!\left(\frac{Q^{(1,h)} \left(K^{(1,h)}\right)^\top}{\sqrt{128}}\right) V^{(1,h)} \in \mathbb{R}^{80 \times 128},
+\end{equation}
+\begin{equation}
+  \MHA^{(1)}\!\left(X^{(0)}\right) = \Concat\!\left(\Attn^{(1,1)}, \dots, \Attn^{(1,6)}\right) W_O^{(1)} \in \mathbb{R}^{80 \times 256},
+\end{equation}
+\begin{equation}
+  U^{(1)} = \LayerNorm\!\left(X^{(0)} + \MHA^{(1)}\!\left(X^{(0)}\right)\right) \in \mathbb{R}^{80 \times 256}.
+\end{equation}
+Each token row $\mathbf{u}_n^{(1)} \in \mathbb{R}^{256}$ ($n \in \{1,\dots,80\}$) is then transformed by a two-hidden-layer position-wise perceptron of width $320$ with hidden activation $\phi(\cdot)$:
+\begin{equation}
+  \FFN^{(1)}\!\left(\mathbf{u}_n^{(1)}\right) = W_3^{(1)}\,\phi\!\left(W_2^{(1)}\,\phi\!\left(W_1^{(1)}\mathbf{u}_n^{(1)} + \mathbf{b}_1^{(1)}\right) + \mathbf{b}_2^{(1)}\right) + \mathbf{b}_3^{(1)} \in \mathbb{R}^{256},
+\end{equation}
+\begin{equation}
+  X^{(1)} = \LayerNorm\!\left(U^{(1)} + \FFN^{(1)}\!\left(U^{(1)}\right)\right) \in \mathbb{R}^{80 \times 256},
+\end{equation}
+where $W_1^{(1)} \in \mathbb{R}^{320 \times 256}$, $W_2^{(1)} \in \mathbb{R}^{320 \times 320}$, and $W_3^{(1)} \in \mathbb{R}^{256 \times 320}$.
+
+\textbf{Transformer Layer 2 (Visual-Query Readout and Conditioning Token Discard).} To prevent the downstream MLP from bypassing cross-modal attention via a direct shortcut to the LADAR and goal tokens, \textbf{the $16$ LADAR and goal token outputs ($n \in \{65,\dots,80\}$) are intentionally ignored at the Layer~2 readout}. Only the $64$ visual token rows $X^{(1)}_{1:64} \in \mathbb{R}^{64 \times 256}$ issue queries, attending over all $80$ keys and values (visual + $8$ LADAR octants + $8$ goal octants):
+\begin{equation}
+  Q^{(2,h)} = X^{(1)}_{1:64}\, W_Q^{(2,h)} \in \mathbb{R}^{64 \times 128},\qquad
+  K^{(2,h)} = X^{(1)}\, W_K^{(2,h)},\quad
+  V^{(2,h)} = X^{(1)}\, W_V^{(2,h)} \in \mathbb{R}^{80 \times 128},
+\end{equation}
+\begin{equation}
+  \Attn^{(2,h)}\!\left(X^{(1)}\right) = \softmax\!\left(\frac{Q^{(2,h)} \left(K^{(2,h)}\right)^\top}{\sqrt{128}}\right) V^{(2,h)} \in \mathbb{R}^{64 \times 128},
+\end{equation}
+\begin{equation}
+  U^{(2)}_{1:64} = \LayerNorm\!\left(X^{(1)}_{1:64} + \Concat\!\left(\Attn^{(2,1)}, \dots, \Attn^{(2,6)}\right) W_O^{(2)}\right) \in \mathbb{R}^{64 \times 256}.
+\end{equation}
+Consequently, the \emph{only} gradient pathway from the control and value losses back to the LADAR and goal inputs flows through the multi-head attention weights over the $16$ angular octant tokens, forcing genuine directional cross-modal fusion into the $64$ visual representations.
+
+Finally, $\FFN^{(2)}$ projects each of the $64$ visual token rows $\mathbf{u}_n^{(2)} \in \mathbb{R}^{256}$ ($n \in \{1,\dots,64\}$) to a scalar:
+\begin{equation}
+  s_{t,n} = \FFN^{(2)}\!\left(\mathbf{u}_n^{(2)}\right) = \mathbf{w}_3^{(2)\top}\phi\!\left(W_2^{(2)}\phi\!\left(W_1^{(2)}\mathbf{u}_n^{(2)} + \mathbf{b}_1^{(2)}\right) + \mathbf{b}_2^{(2)}\right) + b_3^{(2)} \in \mathbb{R},
+\end{equation}
+with $W_1^{(2)} \in \mathbb{R}^{320 \times 256}$, $W_2^{(2)} \in \mathbb{R}^{320 \times 320}$, and $\mathbf{w}_3^{(2)} \in \mathbb{R}^{320}$. Collecting the $64$ scalar outputs yields the compact sensory latent vector
+\begin{equation}
+  \mathbf{s}_t = (s_{t,1},\, s_{t,2},\, \dots,\, s_{t,64})^\top \in \mathbb{R}^{64}.
+\end{equation}
+
+\subsection{Multi-Layer Perceptron Receding-Horizon Control and Lookahead Head}
+
+The $64$-dimensional vector $\mathbf{s}_t$ is passed through a five-hidden-layer MLP of uniform width $W \in \mathbb{N}$ producing a $20$-dimensional trajectory vector:
+\begin{align}
+  \mathbf{h}^{(1)} &= \phi\!\left(W_{\text{mlp}}^{(1)}\mathbf{s}_t + \mathbf{b}_{\text{mlp}}^{(1)}\right) \in \mathbb{R}^{W}, & W_{\text{mlp}}^{(1)} &\in \mathbb{R}^{W \times 64}, \\
+  \mathbf{h}^{(k)} &= \phi\!\left(W_{\text{mlp}}^{(k)}\mathbf{h}^{(k-1)} + \mathbf{b}_{\text{mlp}}^{(k)}\right) \in \mathbb{R}^{W}, & W_{\text{mlp}}^{(k)} &\in \mathbb{R}^{W \times W},\; k \in \{2,3,4,5\}, \\
+  \mathbf{y}_t &= \psi\!\left(W_{\text{mlp}}^{(6)}\mathbf{h}^{(5)} + \mathbf{b}_{\text{mlp}}^{(6)}\right) \in \mathbb{R}^{20}, & W_{\text{mlp}}^{(6)} &\in \mathbb{R}^{20 \times W},
+\end{align}
+where $\psi(\cdot)$ bounds outputs to the vehicle's physical throttle and front-wheel steering angle limits.
+
+\textbf{Receding-Horizon Semantic Partitioning ($0.3\text{ s}$ Executed / $0.7\text{ s}$ Predicted).} Representing $\mathbf{y}_t$ as a sequence of $10$ actuator pairs $\mathbf{u}_t = (\mathbf{u}_{t,1}, \dots, \mathbf{u}_{t,10}) \in (\mathbb{R}^2)^{10}$ at fine intervals $\Delta t = 0.1\text{ s}$ over $[t, t + 1.0\text{ s})$, where $\mathbf{u}_{t,j} = (m_{t,j},\, \delta_{t,j})^\top$ specifies the drive motor command $m_{t,j}$ and Ackermann front-wheel steering angle $\delta_{t,j}$ for interval $[t + 0.1(j-1),\, t + 0.1j)$:
+\begin{equation}
+  \mathbf{u}_t = \begin{bmatrix} \mathbf{a}_t^{\text{exec}} \\ \hat{\mathbf{a}}_{t+0.3}^{\text{pred}} \end{bmatrix},
+  \qquad \mathbf{a}_t^{\text{exec}} = \mathbf{u}_{t,\,1:3} = \mu_\theta^{\text{exec}}(o_t) \in \mathbb{R}^{6},
+  \qquad \hat{\mathbf{a}}_{t+0.3}^{\text{pred}} = \mathbf{u}_{t,\,4:10} = \mu_\theta^{\text{pred}}(o_t) \in \mathbb{R}^{14}.
+\end{equation}
+\begin{itemize}[leftmargin=1.5em, itemsep=0.35em]
+  \item \textbf{Executed Immediate Horizon ($0.3\text{ s}$, Dimensions $1\text{--}6$):} $\mathbf{a}_t^{\text{exec}} = \mathbf{u}_{t,\,1:3} \in \mathbb{R}^6$ contains the $3$ sequential motor--steering pairs actually actuated over $[t, t + 0.3\text{ s})$.
+  \item \textbf{Predicted Future Horizon ($0.7\text{ s}$, Dimensions $7\text{--}20$):} $\hat{\mathbf{a}}_{t+0.3}^{\text{pred}} = \mathbf{u}_{t,\,4:10} \in \mathbb{R}^{14}$ represents the actor's $7$-step lookahead prediction of the control trajectory it will produce over $[t + 0.3\text{ s}, t + 1.0\text{ s})$.
+\end{itemize}
+
+% ==================== SECTION 3 ====================
+\section{Twin Critic Network Architecture ($Q_{\phi_1}, Q_{\phi_2}$)}
+
+To eliminate Q-value overestimation bias over continuous action trajectories, two structurally identical critic networks $Q_{\phi_1}(o_t, \mathbf{a}_t^{\text{exec}})$ and $Q_{\phi_2}(o_t, \mathbf{a}_t^{\text{exec}})$ with independent parameters $\phi_1, \phi_2$ evaluate strictly the $6$-dimensional \emph{executed} action $\mathbf{a}_t^{\text{exec}} \in \mathbb{R}^6$ (excluding the $14$ lookahead predictions):
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.4em]
+  \item \textbf{Isomorphic 80-Token Perception Backbone:} Each critic $k \in \{1, 2\}$ processes $D_t$, the $8$ exponential LADAR octants, and the $8$ circular Gaussian goal octants through an isomorphic CNN ($4\times 4$ pooling, full $3\times 3\times 16$ Conv2) and two-layer $80$-token Transformer encoder that discards tokens $65\dots 80$ at Layer~2 readout, producing $\mathbf{s}_t^{(Q_k)} \in \mathbb{R}^{64}$.
+  \item \textbf{Balanced Action--Perception Fusion:} Concatenating $\mathbf{s}_t^{(Q_k)} \in \mathbb{R}^{64}$ with $\mathbf{a}_t^{\text{exec}} \in \mathbb{R}^6$ yields a compact, well-proportioned joint vector ($6 : 64$ action-to-state ratio):
+  \begin{equation}
+    \mathbf{z}_t^{(Q_k)} = \begin{bmatrix} \mathbf{s}_t^{(Q_k)} \\ \mathbf{a}_t^{\text{exec}} \end{bmatrix} \in \mathbb{R}^{70}.
+  \end{equation}
+  \item \textbf{Value Estimation MLP:} A five-hidden-layer MLP of uniform width $W_Q \in \mathbb{N}$ maps $\mathbf{z}_t^{(Q_k)} \in \mathbb{R}^{70}$ to the scalar Q-value estimate:
+  \begin{align}
+    \mathbf{g}_k^{(1)} &= \phi\!\left(W_{Q_k,\text{mlp}}^{(1)}\mathbf{z}_t^{(Q_k)} + \mathbf{b}_{Q_k,\text{mlp}}^{(1)}\right) \in \mathbb{R}^{W_Q}, & W_{Q_k,\text{mlp}}^{(1)} &\in \mathbb{R}^{W_Q \times 70}, \\
+    \mathbf{g}_k^{(m)} &= \phi\!\left(W_{Q_k,\text{mlp}}^{(m)}\mathbf{g}_k^{(m-1)} + \mathbf{b}_{Q_k,\text{mlp}}^{(m)}\right) \in \mathbb{R}^{W_Q}, & W_{Q_k,\text{mlp}}^{(m)} &\in \mathbb{R}^{W_Q \times W_Q},\; m \in \{2,3,4,5\}, \\
+    Q_{\phi_k}(o_t, \mathbf{a}_t^{\text{exec}}) &= \mathbf{w}_{Q_k,\text{mlp}}^{(6)\top}\mathbf{g}_k^{(5)} + b_{Q_k,\text{mlp}}^{(6)} \in \mathbb{R}, & \mathbf{w}_{Q_k,\text{mlp}}^{(6)} &\in \mathbb{R}^{W_Q}.
+  \end{align}
+\end{enumerate}
+
+% ==================== SECTION 4 ====================
+\section{Layer-by-Layer Dimensionality and Parameter Summary}
+
+Table~\ref{tab:params} summarizes all tensor shapes and trainable parameter counts across the revised actor and twin critic networks. Multi-head attention counts assume $d_v = 128$ and bias-free linear projections (LayerNorm affine parameters of $2 \times 256 = 512$ per normalization layer are omitted from the sub-block totals for clarity). Reducing sequence length from $N = 1025$ to $N = 80$ decreases quadratic attention matrix size per head by $\mathbf{164\times}$ ($1{,}050{,}625 \to 6{,}400$ entries).
+
+\begin{table}[h!]
+\centering
+\caption{Revised Tensor Dimensionality Progression and Trainable Parameter Counts (per Network Backbone)}
+\label{tab:params}
+\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.5cm}>{\raggedright\arraybackslash}p{5.5cm}>{\raggedright\arraybackslash}p{2.3cm}r@{}}
+\toprule
+\textbf{Stage / Layer} & \textbf{Mathematical Specification} & \textbf{Output Shape} & \textbf{Parameters} \\
+\midrule
+Depth Camera Input & Single-channel depth frame $D_t$ & $128 \times 128 \times 1$ & $0$ \\
+Conv Layer 1 & $16$ kernels ($3 \times 3 \times 1$), $P=1, S=1$ & $128 \times 128 \times 16$ & $160$ \\
+AvgPool Layer 1 & $4 \times 4$ mean pooling, stride $4$ & $32 \times 32 \times 16$ & $0$ \\
+Conv Layer 2 & $256$ full kernels ($3 \times 3 \times 16$), $P=1, S=1$ & $32 \times 32 \times 256$ & $37{,}120$ \\
+AvgPool Layer 2 & $4 \times 4$ mean pooling, stride $4$ & $8 \times 8 \times 256$ & $0$ \\
+Visual Tokenization & $8 \times 8$ spatial tokens & $64 \times 256$ & $0$ \\
+LADAR Octant Embed. & $8$ exp.\ slices ($\mathbb{R}^{32} \to \mathbb{R}^{256}$, shared $W_{\text{lidar}}$) & $8 \times 256$ & $8{,}448$ \\
+Goal Octant Embed. & $8$ Gauss.\ slices ($\mathbb{R}^{32} \to \mathbb{R}^{256}$, shared $W_{\text{goal}}$) & $8 \times 256$ & $8{,}448$ \\
+Positional Embeddings & Learnable $E_{\text{pos}} \in \mathbb{R}^{80 \times 256}$ & $80 \times 256$ & $20{,}480$ \\
+Transformer 1: MHA & $N=80, H=6, d_q=d_k=d_v=128, W_O$ & $80 \times 256$ & $786{,}432$ \\
+Transformer 1: FFN & $256 \to 320 \to 320 \to 256$ (per token) & $80 \times 256$ & $267{,}136$ \\
+Transformer 2: MHA & $64$ visual queries $\times 80$ K/V ($H=6, W_O$) & $64 \times 256$ & $786{,}432$ \\
+Transformer 2: FFN & $256 \to 320 \to 320 \to 1$ ($64$ visual tokens only) & $64 \times 1$ & $185{,}281$ \\
+\midrule
+\textbf{Perception Backbone Total} & \textbf{CNN + 80-Token Embeddings + 2-Layer Transformer} & $\mathbf{64}$ & $\mathbf{2{,}099{,}937}$ \\
+\midrule
+\textbf{Actor MLP Head} & $64 \to W^{\times 5} \to 20$ ($\mathbf{a}_t^{\text{exec}} \in \mathbb{R}^6$, $\hat{\mathbf{a}}_{t+0.3}^{\text{pred}} \in \mathbb{R}^{14}$) & $20$ & $4W^2 + 89W + 20$ \\
+\textbf{Critic MLP Head (each)} & $[\mathbf{s}_t^{(Q_k)};\, \mathbf{a}_t^{\text{exec}}] \in \mathbb{R}^{70} \to W_Q^{\times 5} \to 1$ ($k \in \{1,2\}$) & $1$ & $4W_Q^2 + 76W_Q + 1$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ==================== SECTION 5 ====================
+\section{Twin-Delayed Deterministic Actor--Critic (TD3) Training Regimen}
+
+Training proceeds off-policy over transitions collected at the macro-decision timescale $\Delta T = 0.3\text{ s}$. Let $\tau$ index consecutive $0.3\text{ s}$ decision epochs, so $o_\tau \equiv o_{t_\tau}$ and $o_{\tau+1} \equiv o_{t_\tau + 0.3}$.
+
+\subsection{Environment Interaction and Replay Buffer}
+
+During data collection on procedurally generated 3D Perlin-noise terrain meshes, exploration noise $\boldsymbol{\epsilon}_\tau \in \mathbb{R}^6$ (e.g., zero-mean Gaussian or temporally correlated Ornstein--Uhlenbeck noise) is added strictly to the $6$-dimensional executed control chunk:
+\begin{equation}
+  \tilde{\mathbf{a}}_\tau^{\text{exec}} = \clip\!\left(\mu_\theta^{\text{exec}}(o_\tau) + \boldsymbol{\epsilon}_\tau,\; \mathbf{a}_{\min},\; \mathbf{a}_{\max}\right) \in \mathbb{R}^6,
+\end{equation}
+where $\mathbf{a}_{\min}, \mathbf{a}_{\max} \in \mathbb{R}^6$ denote the physical drive motor and front-wheel steering angle limits. The three sequential motor--steering pairs in $\tilde{\mathbf{a}}_\tau^{\text{exec}}$ are actuated every $0.1\text{ s}$ over $[t_\tau, t_\tau + 0.3\text{ s})$. Upon completion of the $0.3\text{ s}$ interval, the robot observes $o_{\tau+1}$, receives a scalar task reward $R_\tau \in \mathbb{R}$ and termination indicator $d_\tau \in \{0, 1\}$, and stores the transition tuple $(o_\tau,\, \tilde{\mathbf{a}}_\tau^{\text{exec}},\, R_\tau,\, o_{\tau+1},\, d_\tau)$ in replay buffer $\mathcal{D}$.
+
+\subsection{Twin Critic Optimization Objective (Clipped Double-Q with Target Smoothing)}
+
+Slowly updated target networks $\mu_{\theta'}$ and $Q_{\phi'_1}, Q_{\phi'_2}$ are maintained alongside the online networks $\mu_\theta$ and $Q_{\phi_1}, Q_{\phi_2}$. To regularize target Q-estimates against sharp action-value peaks, clipped Gaussian smoothing noise $\boldsymbol{\xi} \sim \mathcal{N}(\mathbf{0}, \sigma_{\text{smooth}}^2 I_6)$ is added to the target actor's $0.3\text{ s}$ action:
+\begin{equation}
+  \tilde{\mathbf{a}}'_{\tau+1} = \clip\!\left(\mu_{\theta'}^{\text{exec}}(o_{\tau+1}) + \clip(\boldsymbol{\xi},\, -c_{\text{clip}},\, c_{\text{clip}}),\; \mathbf{a}_{\min},\; \mathbf{a}_{\max}\right) \in \mathbb{R}^6.
+\end{equation}
+Given discount factor $\gamma \in [0, 1)$, the Clipped Double-Q Bellman target is
+\begin{equation}
+  y_\tau^{\text{TD}} = R_\tau + \gamma(1 - d_\tau)\min_{k \in \{1,2\}} Q_{\phi'_k}\!\left(o_{\tau+1},\, \tilde{\mathbf{a}}'_{\tau+1}\right).
+\end{equation}
+Both critics ($k \in \{1, 2\}$) minimize the expected mean-squared Bellman error:
+\begin{equation}
+  \mathcal{L}_Q(\phi_k) = \mathbb{E}_{(o_\tau,\, \tilde{\mathbf{a}}_\tau^{\text{exec}},\, R_\tau,\, o_{\tau+1},\, d_\tau) \sim \mathcal{D}}
+  \left[\left(Q_{\phi_k}\!\left(o_\tau,\, \tilde{\mathbf{a}}_\tau^{\text{exec}}\right) - y_\tau^{\text{TD}}\right)^2\right].
+\end{equation}
+
+\subsection{Auxiliary 7-Step Overlapping Temporal-Consistency (Lookahead) Loss}
+
+Because the actor predicts a $1.0\text{ s}$ ($10$-step) trajectory $\mathbf{u}_\tau(\theta) = (\mathbf{u}_{\tau,1}, \dots, \mathbf{u}_{\tau,10})$ while the environment advances by $\Delta T = 0.3\text{ s}$ ($3$ steps), the $7$-step lookahead prediction $\hat{\mathbf{a}}_{\tau+0.3}^{\text{pred}} = \mathbf{u}_{\tau,\,4:10}(\theta) \in \mathbb{R}^{14}$ at epoch $\tau$ covers the exact same physical time interval $[t_\tau + 0.3\text{ s},\, t_\tau + 1.0\text{ s})$ as the \textbf{first $7$ steps} $\mathbf{u}_{\tau+1,\,1:7}(\theta) \in \mathbb{R}^{14}$ output by the actor on the next observation $o_{\tau+1}$ ($3$ newly executed steps plus $4$ newly predicted steps).
+
+Defining the $14$-dimensional overlapping prediction residual with a stop-gradient $\sg(\cdot)$ on the future policy output:
+\begin{equation}
+  \mathbf{e}_\tau = \mathbf{u}_{\tau,\,4:10}(\theta) - \sg\!\left(\mathbf{u}_{\tau+1,\,1:7}(\theta)\right) \in \mathbb{R}^{14},
+\end{equation}
+the self-supervised temporal-consistency loss is
+\begin{equation}
+  \mathcal{L}_{\text{pred}}(\theta) = \mathbb{E}_{(o_\tau,\, o_{\tau+1}) \sim \mathcal{D}}\!\left[\|\mathbf{e}_\tau\|_2^2\right].
+\end{equation}
+Using single transitions $(o_\tau, o_{\tau+1}) \in \mathcal{D}$, this loss supervises all $14$ lookahead outputs simultaneously, compelling the shared CNN--Transformer--MLP trunk to anticipate ego-motion kinematics, Ackermann turning dynamics, and 3D terrain geometry $0.7\text{ s}$ ahead.
+
+\subsection{Joint Actor Objective and Delayed Deterministic Policy Gradient}
+
+The actor parameters $\theta$ are optimized to maximize the primary critic's action-value estimate $Q_{\phi_1}$ for the immediate $0.3\text{ s}$ executed chunk while minimizing the $0.7\text{ s}$ overlapping temporal lookahead discrepancy:
+\begin{equation}
+  \mathcal{L}_\mu(\theta) = -\mathbb{E}_{o_\tau \sim \mathcal{D}}\!\left[Q_{\phi_1}\!\left(o_\tau,\, \mu_\theta^{\text{exec}}(o_\tau)\right)\right] + \lambda\,\mathcal{L}_{\text{pred}}(\theta),
+\end{equation}
+where $\lambda > 0$ balances return maximization against temporal lookahead consistency. Applying the Deterministic Policy Gradient chain rule yields
+\begin{equation}
+  \nabla_\theta \mathcal{L}_\mu(\theta) = -\mathbb{E}_{o_\tau \sim \mathcal{D}}\!\left[\left.\nabla_{\mathbf{a}} Q_{\phi_1}(o_\tau, \mathbf{a})\right|_{\mathbf{a} = \mu_\theta^{\text{exec}}(o_\tau)} \nabla_\theta \mu_\theta^{\text{exec}}(o_\tau)\right] + \lambda\,\nabla_\theta \mathcal{L}_{\text{pred}}(\theta),
+\end{equation}
+where $\nabla_{\mathbf{a}} Q_{\phi_1}(o_\tau, \mathbf{a}) \in \mathbb{R}^{1 \times 6}$ and $\nabla_\theta \mu_\theta^{\text{exec}}(o_\tau) \in \mathbb{R}^{6 \times |\theta|}$.
+
+\subsection{Iterative TD3 Optimization Procedure}
+
+At training iteration $t_{\text{iter}} \in \mathbb{N}$, given mini-batch $\mathcal{B} = \{(o_i, \tilde{\mathbf{a}}_i^{\text{exec}}, R_i, o'_i, d_i)\}_{i=1}^B \subset \mathcal{D}$, learning rates $\eta_\phi, \eta_\theta > 0$, policy delay $d_{\text{pol}} \in \mathbb{N}$ (typically $d_{\text{pol}} = 2$), and Polyak averaging rate $\rho \in (0, 1]$:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.35em]
+  \item \textbf{Compute Smoothed Clipped Double-Q Targets:} For each sample $i \in \{1,\dots,B\}$, draw $\boldsymbol{\xi}_i \sim \mathcal{N}(\mathbf{0}, \sigma_{\text{smooth}}^2 I_6)$ and compute:
+  \begin{align*}
+    \tilde{\mathbf{a}}'_i &= \clip\!\left(\mu_{\theta'}^{\text{exec}}(o'_i) + \clip(\boldsymbol{\xi}_i,\, -c_{\text{clip}},\, c_{\text{clip}}),\; \mathbf{a}_{\min},\; \mathbf{a}_{\max}\right), \\
+    y_i^{\text{TD}} &= R_i + \gamma(1 - d_i)\min_{k \in \{1,2\}} Q_{\phi'_k}(o'_i,\, \tilde{\mathbf{a}}'_i).
+  \end{align*}
+  \item \textbf{Update Both Critics ($k \in \{1, 2\}$):}
+  \[
+    \phi_k \leftarrow \phi_k - \eta_\phi \nabla_{\phi_k}\left(\frac{1}{B}\sum_{i=1}^{B}\left(Q_{\phi_k}(o_i, \tilde{\mathbf{a}}_i^{\text{exec}}) - y_i^{\text{TD}}\right)^2\right).
+  \]
+  \item \textbf{Delayed Actor and Target Network Update (if $t_{\text{iter}} \bmod d_{\text{pol}} = 0$):} Hold $\phi_1$ fixed and update $\theta$:
+  \[
+    \theta \leftarrow \theta - \eta_\theta \nabla_\theta\left(-\frac{1}{B}\sum_{i=1}^{B} Q_{\phi_1}\!\left(o_i, \mu_\theta^{\text{exec}}(o_i)\right) + \frac{\lambda}{B}\sum_{i=1}^{B}\left\|\mathbf{u}_{i,\,4:10}(\theta) - \sg\!\left(\mathbf{u}'_{i,\,1:7}(\theta)\right)\right\|_2^2\right),
+  \]
+  then apply soft Polyak averaging to all target networks:
+  \[
+    \theta' \leftarrow \rho\theta + (1 - \rho)\theta', \qquad
+    \phi'_k \leftarrow \rho\phi_k + (1 - \rho)\phi'_k \quad (k \in \{1,2\}).
+  \]
+\end{enumerate}
+
+% ==================== SECTION 6 ====================
+\section{Formal Consistency Conditions and Implementation Remarks}
+
+To ensure strict mathematical well-posedness and practical trainability of the revised specification, the following structural conditions apply:
+\begin{enumerate}[leftmargin=1.5em, itemsep=0.45em]
+  \item \textbf{Convolutional Padding and $4 \times 4$ Pooling Alignment:} Achieving the exact $8 \times 8 \times 256$ feature tensor ($64$ visual tokens) from a $128 \times 128$ depth frame across two $3 \times 3$ convolutions and two $4 \times 4$ stride-$4$ average-pooling stages requires $P = 1, S = 1$ zero-padding on both convolutional stages ($128 \to 128 \to 32 \to 32 \to 8$). Using full $3 \times 3 \times 16$ kernels in Conv Layer~2 guarantees complete cross-channel feature mixing.
+  \item \textbf{Octant Dimensional Alignment and Circular Goal Continuity:} Partitioning the $256$-ray exponential LADAR array and $256$-bin Gaussian goal distribution into $8$ octants each yields $16$ vectors in $\mathbb{R}^{32}$, mapped into $\mathbb{R}^{256}$ via shared learned projections $W_{\text{lidar}}, W_{\text{goal}} \in \mathbb{R}^{256 \times 32}$. Using circular bin distance $d_{\text{circ}}(k, k^*)$ prevents boundary clipping behind the robot, while unit-peak scaling and clamping $\sigma_t \in [\sigma_{\min}, \sigma_{\max}]$ guarantee smooth, bounded inputs in $(0, 1]$ across all target distances (with episode termination $d_\tau = 1$ triggered before $\|\mathbf{g}_t\|_2 = 0$).
+  \item \textbf{Mandatory $80$ Learnable Positional Embeddings and Readout Discard:} Because Layer~2 discards tokens $65\dots 80$ and feeds only the $64$ visual scalar outputs $\mathbf{s}_t \in \mathbb{R}^{64}$ to the MLP, the learnable embedding matrix $E_{\text{pos}} \in \mathbb{R}^{80 \times 256}$ is essential. It prevents all $64$ visual queries from collapsing to identical vectors on spatially uniform depth frames and uniquely identifies all $16$ LADAR/goal compass octants for directional attention routing.
+  \item \textbf{Terrain MDP Assumption and Optional Encoder Sharing:} Replacing high-dead-end mazes with 3D Perlin-noise terrain meshes with low dead-end likelihood ensures a memoryless policy $\mu_\theta(o_t)$ is logically viable without topological looping. In memory- or compute-constrained training (e.g., single-GPU Gazebo rollouts), the two critics $Q_{\phi_1}, Q_{\phi_2}$ may optionally share a single CNN--Transformer perception backbone with independent $70 \to W_Q^{\times 5} \to 1$ MLP heads, nearly halving critic memory and runtime.
+  \item \textbf{Calibrated Hyperparameters:} The MLP hidden widths ($W, W_Q$), exponential decay constants ($\alpha, k_d$), goal spread scale and bounds ($c, \sigma_{\min}, \sigma_{\max}$), nonlinearities ($\sigma, \phi, \psi$), task reward $R_\tau$, discount factor $\gamma$, auxiliary weight $\lambda$, smoothing parameters ($\sigma_{\text{smooth}}, c_{\text{clip}}$), policy delay $d_{\text{pol}}$, and Polyak rate $\rho$ remain design parameters to be calibrated to the physical Ackermann vehicle dynamics and 3D terrain roughness.
+\end{enumerate}
+
+\end{document}

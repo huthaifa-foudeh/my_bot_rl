@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>5-Phase Curriculum Training Report: Episode 0 to Episode 893 &amp; Flagship (Ep 860) Validation</title>
+<style>
+  @page {
+    size: A4;
+    margin: 10mm 11mm 13mm 11mm;
+    @bottom-left {
+      content: "my_bot_rl · 88-Token Multimodal Transformer + 3-Head 48-D TD3";
+      font-family: "DejaVu Sans", Arial, sans-serif;
+      font-size: 7.5pt;
+      color: #64748b;
+    }
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-family: "DejaVu Sans", Arial, sans-serif;
+      font-size: 7.5pt;
+      color: #64748b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "DejaVu Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    font-size: 8.8pt;
+    line-height: 1.44;
+    color: #0f172a;
+    margin: 0;
+    padding: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .header-banner {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+    color: #ffffff;
+    padding: 16px 20px;
+    border-radius: 8px;
+    margin-bottom: 12px;
+  }
+  .header-banner h1 {
+    margin: 0 0 5px 0;
+    font-size: 15.5pt;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+  }
+  .header-banner .subtitle {
+    margin: 0;
+    font-size: 8.5pt;
+    color: #cbd5e1;
+  }
+  .header-banner code {
+    background: rgba(255, 255, 255, 0.16);
+    color: #f8fafc;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .kpi-card {
+    background: #f8fafc;
+    border: 1px solid #cbd5e1;
+    border-top: 3px solid #2563eb;
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+  .kpi-card.green { border-top-color: #059669; background: #f0fdf4; }
+  .kpi-card.amber { border-top-color: #d97706; background: #fffbeb; }
+  .kpi-card.purple { border-top-color: #7c3aed; background: #f5f3ff; }
+  .kpi-label { font-size: 7.2pt; text-transform: uppercase; letter-spacing: 0.4px; color: #475569; font-weight: 700; }
+  .kpi-value { font-size: 13.5pt; font-weight: 800; color: #0f172a; margin: 2px 0; }
+  .kpi-sub { font-size: 7.2pt; color: #475569; }
+
+  h2 {
+    font-size: 11.5pt;
+    color: #1e3a8a;
+    border-bottom: 1.8px solid #1e3a8a;
+    padding-bottom: 3px;
+    margin: 14px 0 8px 0;
+    break-after: avoid;
+  }
+  h3 {
+    font-size: 9.6pt;
+    color: #0f172a;
+    margin: 10px 0 5px 0;
+    break-after: avoid;
+  }
+  p { margin: 4px 0 7px 0; }
+  ul, ol { margin: 4px 0 8px 18px; padding: 0; }
+  li { margin-bottom: 3px; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 7px 0 10px 0;
+    font-size: 7.6pt;
+    break-inside: avoid;
+  }
+  th {
+    background: #1e293b;
+    color: #ffffff;
+    font-weight: 700;
+    text-align: left;
+    padding: 5px 6px;
+    border: 1px solid #1e293b;
+  }
+  td {
+    padding: 3.6px 5.5px;
+    border: 1px solid #cbd5e1;
+    vertical-align: top;
+  }
+  tr:nth-child(even) td { background: #f8fafc; }
+  tr.highlight td { background: #fef3c7 !important; font-weight: 700; }
+  tr.total-row td { background: #e2e8f0 !important; font-weight: 700; }
+  .num { text-align: right; white-space: nowrap; }
+  .ctr { text-align: center; }
+
+  .badge {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-weight: 700;
+    font-size: 7.1pt;
+    white-space: nowrap;
+  }
+  .badge-win { background: #dcfce7; color: #065f46; border: 1px solid #86efac; }
+  .badge-fail { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+  .badge-flag { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+
+  .callout {
+    border-left: 3.5px solid #2563eb;
+    background: #eff6ff;
+    padding: 7px 10px;
+    border-radius: 0 5px 5px 0;
+    margin: 8px 0 10px 0;
+    font-size: 8.1pt;
+    break-inside: avoid;
+  }
+  .callout.important {
+    border-left-color: #059669;
+    background: #ecfdf5;
+  }
+  .callout strong { color: #0f172a; }
+
+  .fig-box {
+    margin: 8px 0 11px 0;
+    text-align: center;
+    break-inside: avoid;
+  }
+  .fig-box img {
+    width: 100%;
+    height: auto;
+    border: 1px solid #cbd5e1;
+    border-radius: 5px;
+    display: block;
+    margin: 0 auto;
+  }
+  .fig-caption {
+    font-size: 7.5pt;
+    color: #475569;
+    margin-top: 4px;
+    text-align: left;
+  }
+  .page-break { page-break-before: always; break-before: page; }
+  code {
+    font-family: "DejaVu Sans Mono", monospace;
+    font-size: 7.5pt;
+    background: #f1f5f9;
+    padding: 0.5px 3px;
+    border-radius: 3px;
+    color: #0f172a;
+  }
+</style>
+</head>
+<body>
+
+<div class="header-banner">
+  <h1>5-Phase Curriculum Training Report: Episode 0 → Episode 893</h1>
+  <p class="subtitle">
+    <strong>Architecture:</strong> 88-Token Multimodal Transformer (64 Exponential Depth + 8 LADAR + 8 Goal + 8 Tilt) + 3-Head 48-D Decomposed TD3 (<code>my_bot_rl</code>)<br>
+    <strong>Lineage:</strong> Fresh Episode 0 Random Initialization (2026-11-21) → Episode 893 (105,596 Gradient Updates) + Flagship Ep 860 Real-Time Validation (2026-11-22)
+  </p>
+</div>
+
+<div class="kpi-grid">
+  <div class="kpi-card">
+    <div class="kpi-label">Curriculum Progress</div>
+    <div class="kpi-value">5 / 5 Phases</div>
+    <div class="kpi-sub">P1→P5 auto-promoted at ≥80% SR25</div>
+  </div>
+  <div class="kpi-card green">
+    <div class="kpi-label">Flagship Real-Time Eval</div>
+    <div class="kpi-value">88.0% (22/25)</div>
+    <div class="kpi-sub">0/25 rollovers · ≥80% every phase</div>
+  </div>
+  <div class="kpi-card purple">
+    <div class="kpi-label">Causal Vision Reliance</div>
+    <div class="kpi-value">ΔA = 0.462</div>
+    <div class="kpi-sub">5.8× Depth:LADAR ratio (Ep 860)</div>
+  </div>
+  <div class="kpi-card amber">
+    <div class="kpi-label">Pure RL Stability</div>
+    <div class="kpi-value">329+ Eps</div>
+    <div class="kpi-sub">Zero collapses post-Ep 564 guard</div>
+  </div>
+</div>
+
+<h2>1. Executive Summary &amp; Curriculum Milestones</h2>
+<p>
+  Starting from freshly randomized weights at <strong>Episode 0</strong> (<code>12</code> Teacher warmup episodes, BC loss <code>0.213 → 0.067</code>),
+  the Ackermann navigation policy advanced automatically across all five high-resolution (<code>211×127×33</code>, ~225k-triangle Marching Cubes)
+  terrain phases—from gentle <code>0.62×0.36 m</code> arches in Phase 1 to tight <code>0.46×0.32 m</code> (<code>0.92 m</code> total width) braided
+  2π/3π S-curves with cross-links, a mid-arena ring, and <code>0.42 m</code> bumps in Phase 5. Teacher supervision was permanently disabled after
+  Phase 2 (<code>dagger_weight = 0.0</code> throughout Phases 3–5).
+</p>
+
+<table>
+  <thead>
+    <tr>
+      <th>Milestone</th>
+      <th class="num">Episode</th>
+      <th class="num">Grad Updates</th>
+      <th>Promotion / Validation Metric</th>
+      <th>Preserved Checkpoint</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Scratch Reset (Episode 0)</strong></td>
+      <td class="num">0</td><td class="num">0</td>
+      <td>12 warmup eps; BC pretrain loss 0.213 → 0.067</td>
+      <td><em>Fresh random weights</em></td>
+    </tr>
+    <tr>
+      <td><strong>Phase 1 → Phase 2</strong></td>
+      <td class="num">348</td><td class="num">53,948</td>
+      <td><span class="badge badge-win">PASSED</span> SR25 = 80.0% (20/25, 4.9% rollovers)</td>
+      <td><code>phase1_passed_80pct.pt</code></td>
+    </tr>
+    <tr>
+      <td><strong>Phase 2 → Phase 3</strong></td>
+      <td class="num">503*</td><td class="num">68,448</td>
+      <td><span class="badge badge-win">PASSED</span> SR25 = 80.0% (0/30 rollovers post-governor)</td>
+      <td><code>phase2_passed_80pct.pt</code></td>
+    </tr>
+    <tr>
+      <td><strong>Phase 3 → Phase 4</strong></td>
+      <td class="num">630</td><td class="num">80,440</td>
+      <td><span class="badge badge-win">PASSED</span> SR25 = 80.0% (19/20 streak, 0 rollovers, Pure RL)</td>
+      <td><code>phase3_passed_80pct.pt</code></td>
+    </tr>
+    <tr>
+      <td><strong>Phase 4 → Phase 5</strong></td>
+      <td class="num">798</td><td class="num">96,498</td>
+      <td><span class="badge badge-win">PASSED</span> SR25 = 80.0% (12/13 finish, 0 rollovers, Pure RL)</td>
+      <td><code>phase4_passed_80pct.pt</code></td>
+    </tr>
+    <tr class="highlight">
+      <td><strong>★ Flagship Model Selected</strong></td>
+      <td class="num">860</td><td class="num">102,444</td>
+      <td><span class="badge badge-flag">FLAGSHIP</span> 88.0% (22/25) real-time unseen eval, 0/25 rollovers</td>
+      <td><code>flagship_actor.pt</code></td>
+    </tr>
+    <tr>
+      <td><strong>Training Paused</strong></td>
+      <td class="num">893</td><td class="num">105,596</td>
+      <td>52.6% overall Phase 5 (64.0% peak SR25 at Ep 873, 2.1% rollovers)</td>
+      <td><code>best_actor.pt</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout">
+  <strong>Phase 2 → 3 Numbering Note (*):</strong> After deploying the Control-Layer Governor at Ep 455, Phase 2 reached <code>SR25 = 80.0%</code>
+  (<code>0/30</code> rollovers) at Ep 503 and saved <code>phase2_passed_80pct.pt</code>. Following a manual Phase 3 check from Ep 490,
+  <code>training_report.json</code> recorded Phase 3 episodes from Ep 491 onward (<code>Ep 491–630</code>, 140 eps) while preserving the Ep 503
+  official promotion record.
+</div>
+
+<h3>Final System Configuration (Post-Iteration Converged Stack)</h3>
+<table>
+  <thead>
+    <tr>
+      <th style="width:24%;">Subsystem</th>
+      <th>Final Production Configuration</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Perception &amp; Policy</strong></td><td>88-token Transformer (64 exp-depth <code>exp(-0.8(d-0.1))</code> + 8 LADAR + 8 Goal + 8 Tilt), 5-layer width-256 Actor MLP predicting 10-step (1.0 s) receding horizon (<code>a_exec ∈ R⁶</code>, <code>a_pred ∈ R¹⁴</code>)</td></tr>
+    <tr><td><strong>Critic &amp; Optimization</strong></td><td>3-Head 48-D Decomposed Twin Critic (<code>Q_goal</code>, <code>Q_tilt</code>, <code>Q_prox</code>), <code>lr_actor = 1e-4</code>, <code>λ_pred = 0.02</code>, <code>λ_smooth = 0.04</code>, Pre-<code>tanh</code> guard <code>0.02·ReLU(|z|−2)²</code>, <code>lidar_dropout_prob = 0.20</code></td></tr>
+    <tr><td><strong>Control-Layer Governor</strong></td><td><code>MAX_VELOCITY = 0.48 m/s</code>, slew cap <code>|Δm| ≤ 0.35 / |Δδ| ≤ 0.25</code> per 0.1 s substep, tilt speed scaling <code>clip(1 − θ, 0.50, 1.0)</code>, <code>max_steps = 140</code> (42.0 s)</td></tr>
+    <tr><td><strong>Reward Structure</strong></td><td>Dense Goal Gaussian <code>25·(p_prev − p_curr) − 0.03</code>, <code>+12.0</code> goal, <code>−12.0</code> rollover, <code>−1.0</code> timeout, uniform <code>α=14.0</code> proximity with strict <code>2.5×</code> front-90° multiplier</td></tr>
+    <tr><td><strong>Runtime &amp; Persistence</strong></td><td>RTX 3070 BF16 AMP learner + 2 headless GPU workers (<code>OMP_NUM_THREADS=1</code>, <code>pool_size=4</code>, 5–6× real time, zero swap), persistent 60k <code>.npy</code> replay buffer + AdamW + 10-ep <code>recent_ring/</code></td></tr>
+  </tbody>
+</table>
+
+<div class="page-break"></div>
+
+<h2>2. Full Curriculum Trajectory &amp; Phase Transitions (Episode 1 → 893)</h2>
+
+<div class="fig-box">
+  <img src="figures/fig1_curriculum_learning_curve.png" alt="Full Curriculum Training Trajectory" style="width:86%;">
+  <div class="fig-caption">
+    <strong>Figure 1:</strong> Rolling 25-episode Success Rate (top) and stacked Goal/Timeout/Rollover outcome mix (bottom) across all 893 episodes since the Episode 0 reset. Dashed overlays show the two preserved reverted branches (<code>backup_ep437_degraded</code> and <code>backup_ep630_pre_lidardrop</code>). Green callouts (D1–D5) mark decisions that succeeded; red callouts (F1–F4) mark failed/reverted interventions.
+  </div>
+</div>
+
+<table style="font-size:7.0pt;">
+  <thead>
+    <tr>
+      <th style="white-space:nowrap;">Phase</th>
+      <th style="width:28%;">Terrain Geometry (half_w×half_h, floor)</th>
+      <th class="ctr" style="white-space:nowrap;">Eps</th>
+      <th class="num">N</th>
+      <th class="num">Wins (%)</th>
+      <th class="num">Roll (%)</th>
+      <th class="num">TO (%)</th>
+      <th class="num">WinT</th>
+      <th class="num">Ret</th>
+      <th class="num">Pk SR25</th>
+      <th class="ctr">Teacher</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Phase 1</strong></td><td>0.62×0.36 m, 2 simple arches, 0.16 m</td>
+      <td class="ctr">1–348</td><td class="num">348</td>
+      <td class="num">103 (29.6%)</td><td class="num">17 (4.9%)</td><td class="num">228 (65.5%)</td>
+      <td class="num">24.9s</td><td class="num">+2.76</td><td class="num">80.0%</td><td class="ctr">Annealed</td>
+    </tr>
+    <tr>
+      <td><strong>Phase 2</strong></td><td>0.57×0.35 m, wavy arches, 0.22 m</td>
+      <td class="ctr">349–490*</td><td class="num">142</td>
+      <td class="num">76 (53.5%)</td><td class="num">11 (7.7%)</td><td class="num">55 (38.7%)</td>
+      <td class="num">23.3s</td><td class="num">+5.22</td><td class="num">68.0% (80%*)</td><td class="ctr">0.02 floor</td>
+    </tr>
+    <tr>
+      <td><strong>Phase 3</strong></td><td>0.53×0.34 m, S-curve + arch + link, 0.28 m</td>
+      <td class="ctr">491–630</td><td class="num">140</td>
+      <td class="num">83 (59.3%)</td><td class="num">13 (9.3%)</td><td class="num">44 (31.4%)</td>
+      <td class="num">24.0s</td><td class="num">+7.26</td><td class="num">80.0%</td><td class="ctr"><strong>OFF</strong></td>
+    </tr>
+    <tr>
+      <td><strong>Phase 4</strong></td><td>0.49×0.33 m, 2 braided S-curves + links, 0.35 m</td>
+      <td class="ctr">631–798</td><td class="num">168</td>
+      <td class="num">97 (57.7%)</td><td class="num">12 (7.1%)</td><td class="num">59 (35.1%)</td>
+      <td class="num">27.9s</td><td class="num">+6.56</td><td class="num">80.0%</td><td class="ctr"><strong>OFF</strong></td>
+    </tr>
+    <tr>
+      <td><strong>Phase 5</strong></td><td>0.46×0.32 m, 2π/3π braided + ring, 0.42 m</td>
+      <td class="ctr">799–893</td><td class="num">95</td>
+      <td class="num">50 (52.6%)</td><td class="num"><strong>2 (2.1%)</strong></td><td class="num">43 (45.3%)</td>
+      <td class="num">28.5s</td><td class="num">+5.80</td><td class="num">64.0%</td><td class="ctr"><strong>OFF</strong></td>
+    </tr>
+    <tr class="total-row">
+      <td><strong>Total</strong></td><td>High-res 211×127×33 (~225k tris)</td>
+      <td class="ctr">1–893</td><td class="num">893</td>
+      <td class="num">409 (45.8%)</td><td class="num">55 (6.2%)</td><td class="num">429 (48.0%)</td>
+      <td class="num">25.7s</td><td class="num">+5.05</td><td class="num">—</td><td class="ctr">—</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Behavioral Progression Across Phase Transitions</h3>
+<ul>
+  <li><strong>Phase 1 (Ep 1–348):</strong> Gradual bootstrapping from <code>0%</code> (Ep 1–54) → <code>45%</code> (Ep 220) → <code>80%</code> (Ep 348) as the Transformer acquired basic depth/LADAR wall avoidance and goal-seeking on wide arches.</li>
+  <li><strong>Phase 1 → 2 (Ep 348):</strong> Sharp initial dip (<code>80% → 40%</code>) exacerbated by CPU/swap thrashing, recovered cleanly once zero-swap 2-GPU-worker architecture (Ep 350) and the Control-Layer Governor (Ep 455) eliminated rollovers.</li>
+  <li><strong>Phase 2 → 3 (Ep 490/503):</strong> First 100% Pure-RL regime (<code>dw = 0.0</code>). Plateaued at <code>45–64%</code> and suffered an unguarded pre-<code>tanh</code> collapse at Ep 568–574 before the Pre-<code>tanh</code> Guard (Ep 564) and 20% LADAR Dropout (Ep 610) produced an immediate <code>19/20</code> (<code>95%</code>) sprint to Phase 4 in 7.5 min.</li>
+  <li><strong>Phase 3 → 4 (Ep 630):</strong> Opened at <code>30.0%</code> (Ep 631–660), climbed steadily (<code>56.7% → 53.3% → 66.7% → 66.7%</code>), and closed with <code>12/13</code> wins (<code>92.3%</code>, <code>0</code> rollovers) to pass Phase 4 at Ep 798.</li>
+  <li><strong>Phase 4 → 5 (Ep 798):</strong> Strongest entry of any hard phase—<code>60.0%</code> (Ep 799–823), <code>56.0%</code> (Ep 824–848), peaking at <code>64.0%</code> (Ep 849–873) with only <code>2/95</code> (<code>2.1%</code>) rollovers. A late timeout cluster at Ep 874–893 (<code>25%</code> SR, <code>0%</code> rollovers) stemmed from forward/reverse hesitation at tight <code>0.46 m</code> tunnel mouths (<code>dist = 6.21–6.55 m</code>), confirming <strong>Ep 860</strong> as the optimal flagship model.</li>
+</ul>
+
+<div class="page-break"></div>
+
+<h2>3. Controlled Decision Analysis: What Worked vs. What Failed</h2>
+
+<div class="fig-box">
+  <img src="figures/fig2_decisions_ab_comparison.png" alt="Controlled Decision Analysis">
+  <div class="fig-caption">
+    <strong>Figure 2:</strong> (A) Quantified failure modes of all five reverted interventions (F1–F5). (B) Phase 2 head-to-head comparison between the degraded CPU/swap branch (<code>backup_ep437_degraded</code>) and the fixed zero-swap + Control-Layer Governor lineage. (C) Exact A/B comparison from identical Ep 610 weights with vs. without 20% LADAR Modality Dropout (Ep 611–630). (D) Deliberate control tradeoff showing win duration vs. rollover rate across all 893 episodes.
+  </div>
+</div>
+
+<h3>Decisions That WORKED (Retained in Final Architecture)</h3>
+<table>
+  <thead>
+    <tr>
+      <th style="width:5%;">ID</th>
+      <th style="width:8%;">Ep</th>
+      <th style="width:41%;">Decision / Engineering Change</th>
+      <th style="width:46%;">Measured Behavioral &amp; Metric Impact</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><span class="badge badge-win">D1</span></td><td>Ep 1</td>
+      <td><strong>5-Phase Curriculum + High-Res Meshes + Uniform Front-90° 2.5× Proximity (α=14.0) + Teacher Contact Fix (<code>r≥0.05</code>) + <code>rl_loss</code> Norm</strong></td>
+      <td>Fixed α=8.0 curve wall-bleed (<code>Q_prox=-7.56</code>, 0% SR) and hidden Teacher wall-ramming bug. Enabled clean 0% → 80% convergence on Phase 1 (Ep 348).</td>
+    </tr>
+    <tr>
+      <td><span class="badge badge-win">D2</span></td><td>Ep 350</td>
+      <td><strong>Zero-Swap 2-GPU-Worker Setup (CUDA BF16, <code>OMP_NUM_THREADS=1</code>, <code>pool_size=4</code>) + Persistent Pause/Resume (<code>replay_buffer/</code> + AdamW + <code>recent_ring/</code>)</strong></td>
+      <td>Eliminated 495% CPU saturation and 1.9 GiB NVMe swap stutter; 5–6× real time; zero pause/resume warmup. Lifted Ep 351–437 Phase 2 SR from <strong>36.8% (13 rollovers) → 50.6% (7 rollovers)</strong>.</td>
+    </tr>
+    <tr>
+      <td><span class="badge badge-win">D3</span></td><td>Ep 455</td>
+      <td><strong>Control-Layer Deliberate Governor (<code>MAX_VEL: 0.62→0.48 m/s</code>, slew cap <code>|Δm|≤0.35 / |Δδ|≤0.25</code>, tilt speed scaling, <code>max_steps=140 / 42s</code>)</strong></td>
+      <td>Solved rollovers without perturbing Critic Q-targets: opened 3/3 wins immediately, dropped Phase 2 rollovers to <strong>0/30 (0%)</strong> through Ep 503 promotion, and held Phase 5 rollovers at <strong>2.1%</strong> (<strong>0/25</strong> in eval).</td>
+    </tr>
+    <tr>
+      <td><span class="badge badge-win">D4</span></td><td>Ep 564</td>
+      <td><strong>Pre-<code>tanh</code> Saturation Guard (<code>0.02·mean(ReLU(|z|−2.0)²)</code> on <code>last_pre_tanh</code>)</strong></td>
+      <td>Eliminated Pure-RL gradient death (<code>|z|→47.9</code> where <code>tanh'=0</code>). Sustained <strong>329+ Pure-RL episodes (&gt;30,000 updates)</strong> with zero collapses and bounded saturation (<code>46–52%</code>).</td>
+    </tr>
+    <tr>
+      <td><span class="badge badge-win">D5</span></td><td>Ep 610</td>
+      <td><strong>Option 3: 20% LADAR Modality Dropout in Step-3 Actor Updates (<code>lidar_dropout_prob=0.20</code>; Critic &amp; targets retain full sensors)</strong></td>
+      <td>Exact Ep 611–630 A/B win: <strong>15/20 (75%, 2 roll, SR25=64%) → 19/20 (95%, 0 roll, 18-win streak, SR25=80% → P4 promotion in 7.5 min)</strong>. Raised Visual attention <code>23.2%→31.6%</code> and causal depth reliance to <code>0.462</code>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>Decisions That FAILED &amp; Were Reverted (Root-Cause Post-Mortem)</h3>
+<table>
+  <thead>
+    <tr>
+      <th style="width:5%;">ID</th>
+      <th style="width:10%;">Ep Span</th>
+      <th style="width:31%;">Attempted Intervention</th>
+      <th style="width:24%;">Observed Failure</th>
+      <th style="width:30%;">Root Cause &amp; Resolution</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><span class="badge badge-fail">F1</span></td><td>351–437</td>
+      <td>3 CPU workers (495% CPU) → naive move of all 3 to CUDA (+2.15 GiB RAM) + 12 meshes on w0</td>
+      <td>36.8% SR (32/87), 13 rollovers (14.9%), severe sim jitter</td>
+      <td>Overflowed 14 GiB RAM into <strong>1.9 GiB NVMe swap</strong>, causing frame-timing jitter. Fixed via <strong>D2</strong> (2 GPU workers, rollback to Ep 350).</td>
+    </tr>
+    <tr>
+      <td><span class="badge badge-fail">F2</span></td><td>430→434</td>
+      <td>Stacked RL deliberate tweaks (<code>γ=0.992, w_tilt=0.65, λ_pred=0.09, λ_sm=0.08, λ_lat=0.25</code>)</td>
+      <td>Total collapse in 4 eps (0% SR, <code>L_pred→0.012</code>)</td>
+      <td>Smoothness/lookahead regularizers overwhelmed <code>Q_comb</code>, creating a constant-action trivial minimum. Reverted to Ep 430.</td>
+    </tr>
+    <tr>
+      <td><span class="badge badge-fail">F3</span></td><td>455→459</td>
+      <td>60% cut to Goal Gaussian shaping (<code>25.0 → 10.0</code>)</td>
+      <td>Constant-action collapse at Ep 459 (<code>L_pred=0.000</code>, 8–10 step flips)</td>
+      <td><code>Q_goal</code> plunged <code>+2.67→+1.0</code>, pushing <code>Q_comb→0</code> and removing RL gradient against regularizers. Reverted to Ep 455.</td>
+    </tr>
+    <tr>
+      <td><span class="badge badge-fail">F4</span></td><td>455→470</td>
+      <td>Pure sparse <code>+12.0</code> goal-only reward on pre-trained shaped Critic</td>
+      <td><strong>8/15 (53.3%) rollovers</strong>, 26.7% SR</td>
+      <td><code>Q_goal</code> collapsed <code>+3.07→+0.81</code> while stale Critic held <code>Q_tilt=-2.9, Q_prox=-1.7</code> (<code>Q_comb&lt;0</code>). Reverted → solved cleanly via <strong>D3</strong>.</td>
+    </tr>
+    <tr>
+      <td><span class="badge badge-fail">F5</span></td><td>565→574</td>
+      <td>Unguarded Pure RL in Phase 3 (<code>dw=0.0</code>, no pre-<code>tanh</code> penalty)</td>
+      <td>10% SR, <code>L_pred=0.000</code>, frozen at <code>(-1.00, +0.62)</code></td>
+      <td>Unnormalized <code>s_t</code> drifted (<code>absmax=72.8, DC +14.9</code>) driving <code>|z|</code> from <code>13.4→47.9</code> where <code>tanh'=0</code>. Rolled back to Ep 564 → solved via <strong>D4</strong>.</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout important">
+  <strong>Core Engineering Takeaway:</strong> In 3-Head Decomposed TD3, never reshape a calibrated Critic's reward balance (<code>Q_comb &gt; 0</code>) mid-training to alter driving style. Place kinematic safety/smoothness in the <strong>control layer (D3)</strong>, gradient health on <strong>pre-<code>tanh</code> logits (D4)</strong>, and sensor utilization in <strong>structured modality dropout (D5)</strong>.
+</div>
+
+<div class="page-break"></div>
+
+<h2>4. Multimodal Attention Evolution, Causal Reliance &amp; Saturation Health</h2>
+<p>
+  To eliminate terrain-distribution confounds across phases, all <strong>10 milestone checkpoints</strong> spanning Ep 348 → Ep 893 were probed on
+  the <strong>exact same 256-sample <code>uint8</code> replay batch</strong>—measuring Layer-2 <code>mha2</code> attention share, true causal ablation
+  sensitivity (<code>ΔA = mean|a_full − a_ablated|</code> when zeroing the depth camera vs. masking LADAR to 100 m), pre-<code>tanh</code> saturation
+  (<code>|z| &gt; 2.0</code>), and reverse-motor command rate.
+</p>
+
+<div class="fig-box">
+  <img src="figures/fig3_attention_and_modality_reliance.png" alt="Attention, Causal Reliance and Saturation" style="width:80%;">
+  <div class="fig-caption">
+    <strong>Figure 3:</strong> Unified 256-state checkpoint probe across the Ep 348 → Ep 893 lineage. Activating 20% LADAR Modality Dropout at Ep 610 (red dashed line) drove Visual attention from 23.2% → 31.6% (overtaking LADAR at 29.4%), doubled Tilt attention (3.0% → 7.6%), and elevated causal depth reliance to its pure-RL peak of <code>ΔA(no Depth) = 0.462</code> at Flagship Ep 860 while keeping pre-<code>tanh</code> saturation tightly bounded at 46–52%.
+  </div>
+</div>
+
+<style>
+  .probe-tbl td, .probe-tbl th { padding: 2.8px 4.5px; white-space: nowrap; }
+</style>
+<table class="probe-tbl" style="font-size:7.1pt;">
+  <thead>
+    <tr>
+      <th>Checkpoint</th>
+      <th class="num">Updates</th>
+      <th class="num">Visual %</th>
+      <th class="num">LADAR %</th>
+      <th class="num">Goal %</th>
+      <th class="num">Tilt %</th>
+      <th class="num">ΔA(no Depth)</th>
+      <th class="num">ΔA(no LADAR)</th>
+      <th class="num">|z| &gt; 2</th>
+      <th class="num">|z|max</th>
+      <th class="num">Rev %</th>
+      <th class="num">Steer σ</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>P1 Pass (Ep 348)</td><td class="num">53,948</td><td class="num">33.1%</td><td class="num">36.0%</td><td class="num">26.7%</td><td class="num">4.2%</td><td class="num">0.526</td><td class="num">0.216</td><td class="num">7.6%</td><td class="num">9.45</td><td class="num">6.6%</td><td class="num">0.430</td></tr>
+    <tr><td>Degraded P2 (Ep 437*)</td><td class="num">67,614</td><td class="num">31.0%</td><td class="num">37.7%</td><td class="num">26.9%</td><td class="num">4.4%</td><td class="num">0.518</td><td class="num">0.248</td><td class="num">12.7%</td><td class="num">13.27</td><td class="num">11.7%</td><td class="num">0.463</td></tr>
+    <tr><td>Pre-Delib P2 (Ep 455)</td><td class="num">64,128</td><td class="num">25.2%</td><td class="num">40.4%</td><td class="num">31.1%</td><td class="num">3.3%</td><td class="num">0.263</td><td class="num">0.129</td><td class="num">44.1%</td><td class="num">15.23</td><td class="num">3.9%</td><td class="num">0.505</td></tr>
+    <tr><td>P2 Pass (Ep 503)</td><td class="num">68,448</td><td class="num">28.9%</td><td class="num">34.6%</td><td class="num">32.4%</td><td class="num">4.1%</td><td class="num">0.238</td><td class="num">0.118</td><td class="num">55.4%</td><td class="num">15.88</td><td class="num">3.1%</td><td class="num">0.553</td></tr>
+    <tr><td>Pre-LDrop P3 (Ep 630*)</td><td class="num">80,494</td><td class="num">23.2%</td><td class="num">42.1%</td><td class="num">31.7%</td><td class="num">3.0%</td><td class="num">0.356</td><td class="num">0.236</td><td class="num">53.3%</td><td class="num">18.58</td><td class="num">3.9%</td><td class="num">0.553</td></tr>
+    <tr><td>P3 Pass + LDrop (Ep 630)</td><td class="num">80,440</td><td class="num">23.0%</td><td class="num">43.4%</td><td class="num">29.3%</td><td class="num">4.4%</td><td class="num">0.284</td><td class="num">0.084</td><td class="num">48.6%</td><td class="num">15.94</td><td class="num">5.9%</td><td class="num">0.536</td></tr>
+    <tr><td>P4 Pass (Ep 798)</td><td class="num">96,498</td><td class="num">29.9%</td><td class="num">33.0%</td><td class="num">30.8%</td><td class="num">6.3%</td><td class="num">0.359</td><td class="num">0.063</td><td class="num">51.3%</td><td class="num">17.85</td><td class="num">7.4%</td><td class="num">0.554</td></tr>
+    <tr class="highlight"><td><strong>★ Flagship (Ep 860)</strong></td><td class="num">102,444</td><td class="num">29.5%</td><td class="num">34.3%</td><td class="num">29.4%</td><td class="num">6.9%</td><td class="num"><strong>0.462</strong></td><td class="num">0.079</td><td class="num"><strong>46.3%</strong></td><td class="num">20.38</td><td class="num">14.8%</td><td class="num">0.546</td></tr>
+    <tr><td>P5 Peak (Ep 870)</td><td class="num">103,388</td><td class="num">28.9%</td><td class="num">33.1%</td><td class="num">31.0%</td><td class="num">7.0%</td><td class="num">0.400</td><td class="num">0.075</td><td class="num">50.9%</td><td class="num">18.71</td><td class="num">16.4%</td><td class="num">0.561</td></tr>
+    <tr><td>Latest P5 (Ep 893)</td><td class="num">105,596</td><td class="num"><strong>31.6%</strong></td><td class="num"><strong>29.4%</strong></td><td class="num">31.4%</td><td class="num"><strong>7.6%</strong></td><td class="num">0.389</td><td class="num">0.059</td><td class="num">52.1%</td><td class="num">19.96</td><td class="num">16.0%</td><td class="num">0.552</td></tr>
+  </tbody>
+</table>
+
+<div class="page-break"></div>
+
+<h2>5. Flagship (Episode 860) Real-Time Validation Across All 5 Phases</h2>
+<p>
+  On 2026-11-22, the protected flagship checkpoint (<code>flagship_actor.pt</code>, Episode 860, <code>total_it = 102,444</code>) was evaluated
+  deterministically (<code>actor.eval()</code>, zero exploration noise) on <strong>25 fresh, unseen high-resolution Perlin terrains</strong>
+  (5 per phase) at <strong><code>0.99×</code> true real time</strong> (<code>terrain_base.sdf</code>, <code>13.4 min</code> total) while streaming live to
+  Gazebo 3D, the Exponential Depth Camera Viewer, and the Multimodal Sensor Monitor Tool.
+</p>
+
+<div class="fig-box">
+  <img src="figures/fig4_flagship_realtime_benchmark.png" alt="Flagship Real-Time 5-Phase Validation">
+  <div class="fig-caption">
+    <strong>Figure 4:</strong> (A) Flagship Ep 860 real-time deterministic win rate vs. noisy training-phase average across all 5 curriculum phases (overall 22/25 = 88.0%, 0/25 rollovers). (B) Individual run durations for all 25 unseen terrains—all 4 Phase 5 wins completed cleanly in 21.6–25.2s with 0.0% reversing; all 3 failures were non-catastrophic timeouts.
+  </div>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Phase</th>
+      <th class="num">Eval SR</th>
+      <th class="num">Train SR</th>
+      <th class="num">Roll</th>
+      <th class="num">TO</th>
+      <th class="num">Win T</th>
+      <th class="num">RTF</th>
+      <th class="num">Ret</th>
+      <th class="num">Max Tilt</th>
+      <th class="num">Rev %</th>
+      <th class="ctr" style="white-space:nowrap;">Attn (V / L / G / T)</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td><strong>Phase 1</strong></td><td class="num"><strong>100% (5/5)</strong></td><td class="num">29.6%</td><td class="num">0</td><td class="num">0</td><td class="num">21.2s</td><td class="num">0.99×</td><td class="num">+14.33</td><td class="num">9.9°</td><td class="num">0.8%</td><td class="ctr" style="white-space:nowrap;">29.7 / 33.5 / 31.9 / 4.9%</td></tr>
+    <tr><td><strong>Phase 2</strong></td><td class="num"><strong>100% (5/5)</strong></td><td class="num">53.5%</td><td class="num">0</td><td class="num">0</td><td class="num">25.5s</td><td class="num">1.00×</td><td class="num">+12.04</td><td class="num">21.4°</td><td class="num">5.5%</td><td class="ctr" style="white-space:nowrap;">29.4 / 33.1 / 31.4 / 6.2%</td></tr>
+    <tr><td><strong>Phase 3</strong></td><td class="num"><strong>80% (4/5)</strong></td><td class="num">59.3%</td><td class="num">0</td><td class="num">1</td><td class="num">27.4s</td><td class="num">0.99×</td><td class="num">+10.92</td><td class="num">15.9°</td><td class="num">9.0%</td><td class="ctr" style="white-space:nowrap;">28.0 / 36.0 / 29.4 / 6.6%</td></tr>
+    <tr><td><strong>Phase 4</strong></td><td class="num"><strong>80% (4/5)</strong></td><td class="num">57.7%</td><td class="num">0</td><td class="num">1</td><td class="num">24.9s</td><td class="num">0.99×</td><td class="num">+11.31</td><td class="num">16.8°</td><td class="num">8.7%</td><td class="ctr" style="white-space:nowrap;">29.2 / 33.7 / 31.4 / 5.8%</td></tr>
+    <tr><td><strong>Phase 5</strong></td><td class="num"><strong>80% (4/5)</strong></td><td class="num">52.6%</td><td class="num">0</td><td class="num">1</td><td class="num"><strong>23.2s</strong></td><td class="num">0.99×</td><td class="num">+11.85</td><td class="num">19.6°</td><td class="num">4.0%</td><td class="ctr" style="white-space:nowrap;">27.2 / 34.1 / 31.2 / 7.5%</td></tr>
+    <tr class="total-row"><td><strong>Overall</strong></td><td class="num"><strong>88.0% (22/25)</strong></td><td class="num">45.8%</td><td class="num"><strong>0</strong></td><td class="num">3</td><td class="num"><strong>24.3s</strong></td><td class="num">0.99×</td><td class="num">+12.09</td><td class="num">16.7°</td><td class="num">5.6%</td><td class="ctr" style="white-space:nowrap;">28.7 / 34.1 / 31.0 / 6.2%</td></tr>
+  </tbody>
+</table>
+
+<h3>Validation Takeaways &amp; Start-Slot Symmetry</h3>
+<ul>
+  <li><strong>Start-Slot Performance:</strong> <code>S#0 = 5/5 (100%)</code>, <code>S#1 = 7/7 (100%)</code>, <code>S#2 = 5/6 (83.3%)</code>, <code>S#3 = 5/7 (71.4%)</code>. Even <code>S#0</code>—which caused the majority of rollovers during noisy training—completed 100% cleanly with zero flips.</li>
+  <li><strong>Zero Rollovers Across Steep Unseen Ridges:</strong> Handled slopes up to <code>28.1°</code> (Run #09) and <code>27.7°</code> (Run #21) without flipping; Tilt IMU attention scaled naturally with terrain difficulty from <code>4.9%</code> (Phase 1) → <code>7.5%</code> (Phase 5).</li>
+  <li><strong>Confident Phase 5 Execution:</strong> All four Phase 5 successes (Runs #22–#25) completed in <code>21.6–25.2s</code> with <strong><code>0.0%</code> reversing</strong>, showing decisive single-pass traversal through <code>0.46 m</code>-half-width braided S-curves.</li>
+  <li><strong>Non-Catastrophic Failure Profile:</strong> The only 3 misses across 25 unseen caves (#12 P3 <code>d=5.37m</code>, #20 P4 <code>d=4.58m</code>, #21 P5 <code>d=2.76m</code>) were forward/reverse hesitation loops (<code>20–34%</code> reverse rate) at tight rock pinches—zero crashes or rollovers.</li>
+</ul>
+
+<div class="callout">
+  <strong>Default Evaluation Configuration:</strong> <code>policy_node.py</code> and <code>eval.launch.py</code> now default to
+  <code>checkpoints/flagship_actor.pt</code> (Episode 860, SHA-256 <code>4ec71a29…3bbbf1</code>), protected from overwrite by future training runs.
+</div>
+
+</body>
+</html>

@@ -1,0 +1,39 @@
+# ROS 2 / colcon build products
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+build/
+install/
+log/
+
+# Local conda / venv environments
+/env/
+/env_rl/
+environment/env.local.sh
+
+# Model weights & replay buffer (too large for git — see docs/CHECKPOINTS.md)
+*.pt
+*.pth
+*.npy
+*.npz
+ros2_ws/src/my_bot_rl/checkpoints/**
+!ros2_ws/src/my_bot_rl/checkpoints/README.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
