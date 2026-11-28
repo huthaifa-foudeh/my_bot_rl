@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" >
 
-    <!-- Mounted flush on top of chassis roof (z=0.125 above base_link, down from 0.22), 256 rays -->
+    <!-- Mounted flush on top of chassis roof (original z=0.125 above base_link), 256 rays -->
     <joint name="laser_joint" type="fixed">
         <parent link="chassis"/>
         <child link="laser_frame"/>

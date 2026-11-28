@@ -3,7 +3,7 @@
 set -e
 
 if [ -z "${MY_BOT_RL_ROOT:-}" ]; then
-    MY_BOT_RL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    MY_BOT_RL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 fi
 source "$MY_BOT_RL_ROOT/environment/activate_rl.sh" >/dev/null 2>&1
 SCRATCH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

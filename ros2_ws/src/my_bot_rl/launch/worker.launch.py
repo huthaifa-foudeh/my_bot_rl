@@ -1,5 +1,5 @@
 """
-Headless Parallel Rollout Collector Worker Launch File.
+Headless Parallel Rollout Collector Worker Launch File (ros2_gazebo_v2 — 30m x 18m, /joint_states bridged).
 """
 
 import os
@@ -50,7 +50,7 @@ def generate_launch_description():
     spawn_entity = Node(
         package='ros_gz_sim',
         executable='create',
-        arguments=['-topic', 'robot_description', '-name', 'my_bot', '-x', '-7.5', '-y', '-3.8', '-z', '0.15'],
+        arguments=['-topic', 'robot_description', '-name', 'my_bot', '-x', '-5.00', '-y', '-5.00', '-z', '0.15'],
         output='screen',
     )
 
@@ -65,10 +65,12 @@ def generate_launch_description():
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
             '/model/my_bot/pose@geometry_msgs/msg/Pose[gz.msgs.Pose',
             '/world/obstacle_course/dynamic_pose/info@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V',
+            '/world/obstacle_course/model/my_bot/joint_state@sensor_msgs/msg/JointState[gz.msgs.Model',
         ],
         remappings=[
             ('/model/my_bot/pose', '/sim/robot_pose'),
             ('/world/obstacle_course/dynamic_pose/info', '/sim/ground_truth_poses'),
+            ('/world/obstacle_course/model/my_bot/joint_state', '/joint_states'),
         ],
         output='screen',
     )
@@ -77,14 +79,14 @@ def generate_launch_description():
         package=package_name,
         executable='worker_collector.py',
         name='worker_collector',
-        arguments=['--worker-id', worker_id, '--max-episodes', '8'],
+        arguments=['--worker-id', worker_id, '--max-episodes', '5'],
         output='screen',
     )
 
     shutdown_on_collector_exit = RegisterEventHandler(
         OnProcessExit(
             target_action=collector,
-            on_exit=[Shutdown(reason='Worker completed 8 episodes; recycling Gazebo to free MeshManager RAM')],
+            on_exit=[Shutdown(reason='Worker completed 6 episodes; recycling Gazebo to free MeshManager RAM')],
         )
     )
 

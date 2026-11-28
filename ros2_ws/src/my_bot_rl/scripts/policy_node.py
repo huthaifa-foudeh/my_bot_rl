@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 """
-Phase 8: Deployed Receding-Horizon 88-Token Actor Policy Node (with 8 Tilt Tokens, Zero Teacher).
-
-Loads the trained 88-token (or 80-token) ActorNetwork checkpoint on the RTX 3070, evaluates
-o_t = (D_t, r_t, g_t, t_t) at baseline sharp goal Gaussian (goal_smoothing=0.0) every macro-period
-dT = 0.3s, actuates the first 3 motor-steering commands (a_t^exec in R^6) at fine intervals dt = 0.1s,
-and logs live cross-modal attention weights over the 8 LADAR, 8 Goal, and 8 Tilt octants.
+Deployed Receding-Horizon 96-Token Recurrent-Memory Actor Policy Node (v2).
 """
 
 import math
@@ -18,18 +13,25 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from geometry_msgs.msg import Pose, Twist
-from sensor_msgs.msg import Image, Imu, LaserScan
+from sensor_msgs.msg import Image, Imu, JointState, LaserScan
 from std_msgs.msg import Int32
 from tf2_msgs.msg import TFMessage
 
 from my_bot_rl.model.actor import ActorNetwork
 from my_bot_rl.model.transformer import load_compatible_state_dict
-from my_bot_rl.env.reward import GOAL_X, GOAL_Y, apply_deliberate_control, motor_steer_to_cmd_vel, quat_to_rpy
-from my_bot_rl.env.nav_env import EXP_DECAY, FAR_M, NEAR_M
+from my_bot_rl.env.reward import (
+    GOAL_X,
+    GOAL_Y,
+    MAX_STEER_RAD,
+    MAX_VELOCITY,
+    apply_deliberate_control,
+    quat_to_rpy,
+)
+from my_bot_rl.env.nav_env import EXP_DECAY, FAR_M, NEAR_M, STEER_JOINT_NAMES, WHEEL_JOINT_NAMES
 from my_bot_rl.paths import CKPT_DIR
 
 
-DEFAULT_CKPT = os.path.join(CKPT_DIR, "flagship_actor.pt")
+DEFAULT_CKPT = os.path.join(CKPT_DIR, "best_actor.pt")
 
 
 class RecedingHorizonPolicyNode(Node):
@@ -47,7 +49,7 @@ class RecedingHorizonPolicyNode(Node):
             state = ckpt["actor"] if "actor" in ckpt else ckpt
             info = load_compatible_state_dict(self.actor, state)
             self.get_logger().info(
-                f"Loaded trained 88-token Actor policy from {ckpt_path} on {self.device} "
+                f"Loaded 96-token Memory Actor policy from {ckpt_path} on {self.device} "
                 f"(loaded={info['loaded']}, partial={info['partial']})"
             )
         else:
@@ -57,14 +59,19 @@ class RecedingHorizonPolicyNode(Node):
         self.scan_sub = self.create_subscription(LaserScan, "/scan", self._scan_cb, 10)
         self.depth_sub = self.create_subscription(Image, "/depth_camera", self._depth_cb, 5)
         self.imu_sub = self.create_subscription(Imu, "/imu", self._imu_cb, 10)
+        self.joint_sub = self.create_subscription(JointState, "/joint_states", self._joint_cb, 10)
         self.pose_sub = self.create_subscription(Pose, "/sim/robot_pose", self._pose_cb, 10)
         self.dyn_sub = self.create_subscription(TFMessage, "/sim/ground_truth_poses", self._dyn_cb, 10)
         self.ep_sub = self.create_subscription(Int32, "/course/episode_id", self._ep_cb, 10)
 
         self.depth_u8 = np.zeros((128, 128), dtype=np.uint8)
         self.lidar_256 = np.full((256,), 12.0, dtype=np.float32)
-        self.robot_x = -4.0
-        self.robot_y = 0.0
+        self.wheel_omega = np.zeros((4,), dtype=np.float32)
+        self.front_steer_ang = np.zeros((2,), dtype=np.float32)
+        self.prev_a_exec = np.zeros((6,), dtype=np.float32)
+
+        self.robot_x = -11.25
+        self.robot_y = -5.70
         self.robot_roll = 0.0
         self.robot_pitch = 0.0
         self.robot_yaw = 0.0
@@ -74,9 +81,11 @@ class RecedingHorizonPolicyNode(Node):
         self.pending_substeps = []
         self.prev_motor = 0.0
         self.prev_steer = 0.0
+        self.last_v_cmd = 0.0
+        self.last_w_cmd = 0.0
+        self.mem_curr = self.actor.init_memory(batch_size=1, device=self.device).float()
         self.last_log_time = 0.0
 
-        # Fine control timer at dt = 0.1s (receding-horizon macro evaluation every 3 ticks = 0.3s)
         self.timer = self.create_timer(0.10, self._control_tick)
 
     def _ep_cb(self, msg: Int32):
@@ -87,7 +96,25 @@ class RecedingHorizonPolicyNode(Node):
         elif msg.data != self.current_ep:
             self.current_ep = msg.data
             self.pending_substeps.clear()
+            self.prev_a_exec.fill(0.0)
+            self.prev_motor = 0.0
+            self.prev_steer = 0.0
+            with torch.no_grad():
+                self.mem_curr = self.actor.init_memory(batch_size=1, device=self.device).float()
             self.active = True
+
+    def _joint_cb(self, msg: JointState):
+        name_to_idx = {nm: i for i, nm in enumerate(msg.name)}
+        n_pos = len(msg.position)
+        n_vel = len(msg.velocity)
+        for k, jn in enumerate(WHEEL_JOINT_NAMES):
+            idx = name_to_idx.get(jn, -1)
+            if 0 <= idx < n_vel and math.isfinite(msg.velocity[idx]):
+                self.wheel_omega[k] = float(msg.velocity[idx])
+        for k, jn in enumerate(STEER_JOINT_NAMES):
+            idx = name_to_idx.get(jn, -1)
+            if 0 <= idx < n_pos and math.isfinite(msg.position[idx]):
+                self.front_steer_ang[k] = float(msg.position[idx])
 
     def _scan_cb(self, msg: LaserScan):
         raw = np.asarray(msg.ranges, dtype=np.float32)
@@ -135,10 +162,33 @@ class RecedingHorizonPolicyNode(Node):
     def _pub_cmd(self, v: float, w: float):
         if not rclpy.ok():
             return
+        self.last_v_cmd = float(v)
+        self.last_w_cmd = float(w)
         cmd = Twist()
         cmd.linear.x = float(v)
         cmd.angular.z = float(w)
         self.cmd_pub.publish(cmd)
+
+    def _build_proprio(self) -> np.ndarray:
+        vec = np.array([
+            self.prev_a_exec[0],
+            self.prev_a_exec[1] / MAX_STEER_RAD,
+            self.prev_a_exec[2],
+            self.prev_a_exec[3] / MAX_STEER_RAD,
+            self.prev_a_exec[4],
+            self.prev_a_exec[5] / MAX_STEER_RAD,
+            self.prev_motor,
+            self.prev_steer / MAX_STEER_RAD,
+            self.last_v_cmd / MAX_VELOCITY,
+            self.last_w_cmd / 1.50,
+            self.wheel_omega[0] / 10.0,
+            self.wheel_omega[1] / 10.0,
+            self.wheel_omega[2] / 10.0,
+            self.wheel_omega[3] / 10.0,
+            self.front_steer_ang[0] / 0.65,
+            self.front_steer_ang[1] / 0.65,
+        ], dtype=np.float32)
+        return np.clip(vec, -3.0, 3.0)
 
     @torch.no_grad()
     def _control_tick(self):
@@ -146,7 +196,6 @@ class RecedingHorizonPolicyNode(Node):
             return
 
         if not self.pending_substeps:
-            # Macro-decision epoch (dT = 0.3s): run 100% pure 88-token Actor inference on RTX 3070
             dx_w = GOAL_X - self.robot_x
             dy_w = GOAL_Y - self.robot_y
             c, s = math.cos(-self.robot_yaw), math.sin(-self.robot_yaw)
@@ -155,16 +204,20 @@ class RecedingHorizonPolicyNode(Node):
                 [-math.sin(self.robot_pitch), math.sin(self.robot_roll) * math.cos(self.robot_pitch)],
                 dtype=np.float32,
             )
+            p_vec = self._build_proprio()
 
             d_t = torch.from_numpy(self.depth_u8).unsqueeze(0).to(self.device)
             l_t = torch.from_numpy(self.lidar_256).unsqueeze(0).to(self.device)
             g_t = torch.from_numpy(g_body).unsqueeze(0).to(self.device)
             t_t = torch.from_numpy(t_body).unsqueeze(0).to(self.device)
+            p_t = torch.from_numpy(p_vec).unsqueeze(0).to(self.device)
 
-            _, a_exec, _ = self.actor(
-                d_t, l_t, g_t, tilt_input=t_t, save_attn=True, goal_smoothing=0.0
+            _, a_exec, _, mem_out = self.actor(
+                d_t, l_t, g_t, tilt_input=t_t, proprio_input=p_t, mem_in=self.mem_curr, save_attn=True
             )
+            self.mem_curr = mem_out.float().detach()
             a_exec_np = a_exec.squeeze(0).cpu().numpy()
+            self.prev_a_exec = a_exec_np[:6].astype(np.float32).copy()
 
             self.pending_substeps = [
                 (float(a_exec_np[0]), float(a_exec_np[1])),
@@ -175,15 +228,10 @@ class RecedingHorizonPolicyNode(Node):
             now = time.time()
             if now - self.last_log_time >= 2.0:
                 self.last_log_time = now
-                attn = self.actor.backbone.mha2.last_attn  # (1, 6, 64, 88)
-                lid_oct = int(torch.argmax(attn[0, :, :, 64:72].mean(dim=(0, 1))).item()) + 1
-                gol_oct = int(torch.argmax(attn[0, :, :, 72:80].mean(dim=(0, 1))).item()) + 1
-                tlt_oct = int(torch.argmax(attn[0, :, :, 80:88].mean(dim=(0, 1))).item()) + 1
                 dist = math.hypot(dx_w, dy_w)
                 self.get_logger().info(
                     f"[Ep {self.current_ep}] pos=({self.robot_x:+.2f},{self.robot_y:+.2f}) goal_dist={dist:.2f}m "
-                    f"a_exec[0]=(m={self.pending_substeps[0][0]:+.2f}, delta={self.pending_substeps[0][1]:+.2f}) "
-                    f"TopAttnOctants=(LADAR=#{lid_oct}/8, Goal=#{gol_oct}/8, Tilt=#{tlt_oct}/8)"
+                    f"a_exec[0]=(m={self.pending_substeps[0][0]:+.2f}, delta={self.pending_substeps[0][1]:+.2f})"
                 )
 
         m_j, delta_j = self.pending_substeps.pop(0)

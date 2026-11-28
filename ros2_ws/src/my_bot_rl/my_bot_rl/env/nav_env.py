@@ -1,11 +1,20 @@
 """
-Gym-Style ROS 2 Environment Node (GazeboPerlinNavEnv) — 4x Arena, 4 Random Starts, 3-Vector Rewards.
+Gym-Style ROS 2 Environment Node (GazeboPerlinNavEnv v2 — 30m x 18m Arena, Dead Ends, Joint Proprioception).
 
-Strictly synchronized to simulation /clock so simulation time and network decision time
-never drift out of sync (even when Gazebo GUI + depth camera viewer are open at sim speed).
+- Subscribes to /joint_states to observe live 4-wheel angular velocities and 2 front wheel steering angles.
+- Builds a 16-D Actuator + Proprioception vector (PROPRIO_DIM = 16):
+    [0..5]  : previous macro-step executed actuator commands [m0, d0/0.62, m1, d1/0.62, m2, d2/0.62]
+    [6..9]  : low-pass actuator state [prev_motor, prev_steer/0.62, last_v_cmd/0.48, last_w_cmd/1.50]
+    [10..13]: 4 wheel angular velocities [w_FL, w_FR, w_RL, w_RR] / 10.0
+    [14..15]: 2 front steering joint angles [steer_FL, steer_FR] / 0.65
+- Strictly synchronized to simulation /clock.
 """
 
+import collections
+import concurrent.futures
+import json
 import math
+import os
 import subprocess
 import time
 import numpy as np
@@ -14,18 +23,25 @@ import rclpy
 from rclpy.node import Node
 from geometry_msgs.msg import Pose, Twist
 from rosgraph_msgs.msg import Clock
-from sensor_msgs.msg import Image, Imu, LaserScan
+from sensor_msgs.msg import Image, Imu, JointState, LaserScan
+from std_msgs.msg import Float32MultiArray
 from tf2_msgs.msg import TFMessage
 
 from .reward import (
     GOAL_X,
     GOAL_Y,
+    MAX_STEER_RAD,
+    MAX_VELOCITY,
     apply_deliberate_control,
     compute_step_reward,
-    motor_steer_to_cmd_vel,
     quat_to_rpy,
 )
-from ..terrain.perlin import START_POSITIONS, generate_perlin_terrain_episode
+from ..terrain.perlin import (
+    MAX_CURRICULUM_PHASE,
+    START_POSITIONS,
+    generate_perlin_terrain_episode,
+    phase_max_steps,
+)
 
 
 WORLD_NAME = "obstacle_course"
@@ -36,6 +52,18 @@ START_Z = 0.10
 NEAR_M = 0.1
 FAR_M = 10.0
 EXP_DECAY = 0.80
+PROPRIO_DIM = 16
+
+WHEEL_JOINT_NAMES = (
+    "front_left_wheel_joint",
+    "front_right_wheel_joint",
+    "rear_left_wheel_joint",
+    "rear_right_wheel_joint",
+)
+STEER_JOINT_NAMES = (
+    "front_left_wheel_steering_joint",
+    "front_right_wheel_steering_joint",
+)
 
 
 def run_gz_service(service: str, reqtype: str, reptype: str, req: str, timeout_ms: int = 5000) -> bool:
@@ -55,23 +83,38 @@ def run_gz_service(service: str, reqtype: str, reptype: str, req: str, timeout_m
 
 
 class GazeboPerlinNavEnv(Node):
-    def __init__(self, max_steps_per_ep: int = 140, pool_size: int = 0):
+    def __init__(self, max_steps_per_ep: int = 240, pool_size: int = 0):
         super().__init__("gazebo_perlin_nav_env")
         self.max_steps_per_ep = int(max_steps_per_ep)
+        self.active_max_steps = int(max_steps_per_ep)
         self.pool_size = int(pool_size)
+        self._prefetch_pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+        self._prefetch_future = None
+        self._prefetch_key = None
 
         self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
+        self.act_pub = self.create_publisher(Float32MultiArray, "/rl/action_exec", 10)
         self.scan_sub = self.create_subscription(LaserScan, "/scan", self._scan_cb, 10)
         self.depth_sub = self.create_subscription(Image, "/depth_camera", self._depth_cb, 5)
         self.imu_sub = self.create_subscription(Imu, "/imu", self._imu_cb, 10)
+        self.joint_sub = self.create_subscription(JointState, "/joint_states", self._joint_cb, 10)
         self.pose_sub = self.create_subscription(Pose, "/sim/robot_pose", self._pose_cb, 10)
         self.dyn_sub = self.create_subscription(TFMessage, "/sim/ground_truth_poses", self._dyn_cb, 10)
         self.clock_sub = self.create_subscription(Clock, "/clock", self._clock_cb, 10)
 
         self.latest_depth_u8 = np.zeros((128, 128), dtype=np.uint8)
         self.latest_lidar_256 = np.full((256,), 12.0, dtype=np.float32)
+        self.wheel_omega = np.zeros((4,), dtype=np.float32)
+        self.front_steer_ang = np.zeros((2,), dtype=np.float32)
+        self.prev_a_exec = np.zeros((6,), dtype=np.float32)
+        self.prev_motor = 0.0
+        self.prev_steer = 0.0
+        self.last_v_cmd = 0.0
+        self.last_w_cmd = 0.0
+
         self.depth_seq = 0
         self.scan_seq = 0
+        self.joint_seq = 0
 
         self.robot_x = START_POSITIONS[0][0]
         self.robot_y = START_POSITIONS[0][1]
@@ -84,12 +127,38 @@ class GazeboPerlinNavEnv(Node):
         self.sim_time = 0.0
         self.episode_id = 0
         self.step_idx = 0
-        self.prev_goal_dist = 8.4
+        self.goal_x = float(GOAL_X)
+        self.goal_y = float(GOAL_Y)
+        self.prev_goal_dist = 12.61
+        self.prev_geo_dist = 12.61
         self.prev_cos_tilt = 1.0
+        self._geo_xs = None
+        self._geo_ys = None
+        self._geo_grid = None
+        self._pos_hist = collections.deque(maxlen=6)
+        self._stuck_hist = collections.deque(maxlen=80)
         self.current_start_idx = 0
+        self.current_has_dead_end = False
+        self.current_num_dead_ends = 0
+        self.current_graph_path_m = 12.61
+        self.current_direct_dist_m = 12.61
 
     def _clock_cb(self, msg: Clock):
         self.sim_time = float(msg.clock.sec) + float(msg.clock.nanosec) * 1e-9
+
+    def _joint_cb(self, msg: JointState):
+        name_to_idx = {nm: i for i, nm in enumerate(msg.name)}
+        n_pos = len(msg.position)
+        n_vel = len(msg.velocity)
+        for k, jn in enumerate(WHEEL_JOINT_NAMES):
+            idx = name_to_idx.get(jn, -1)
+            if 0 <= idx < n_vel and math.isfinite(msg.velocity[idx]):
+                self.wheel_omega[k] = float(msg.velocity[idx])
+        for k, jn in enumerate(STEER_JOINT_NAMES):
+            idx = name_to_idx.get(jn, -1)
+            if 0 <= idx < n_pos and math.isfinite(msg.position[idx]):
+                self.front_steer_ang[k] = float(msg.position[idx])
+        self.joint_seq += 1
 
     def _scan_cb(self, msg: LaserScan):
         raw = np.asarray(msg.ranges, dtype=np.float32)
@@ -147,10 +216,6 @@ class GazeboPerlinNavEnv(Node):
             self.pose_seen = True
 
     def _spin_for_sim_dt(self, dt_sim: float, max_wall_sec: float = 2.5):
-        """
-        Strictly spin rclpy until simulation /clock advances by dt_sim.
-        Uses generous max_wall_sec (2.5s) so sim time and network time never slip out of sync.
-        """
         rclpy.spin_once(self, timeout_sec=0.005)
         t_sim_target = self.sim_time + dt_sim
         t_wall_start = time.time()
@@ -162,14 +227,16 @@ class GazeboPerlinNavEnv(Node):
                 break
 
     def _publish_cmd_vel(self, v: float, w: float):
+        self.last_v_cmd = float(v)
+        self.last_w_cmd = float(w)
         msg = Twist()
         msg.linear.x = float(v)
         msg.angular.z = float(w)
         self.cmd_pub.publish(msg)
 
     def _get_goal_body_xy(self) -> np.ndarray:
-        dx_w = GOAL_X - self.robot_x
-        dy_w = GOAL_Y - self.robot_y
+        dx_w = self.goal_x - self.robot_x
+        dy_w = self.goal_y - self.robot_y
         c = math.cos(-self.robot_yaw)
         s = math.sin(-self.robot_yaw)
         gx_b = c * dx_w - s * dy_w
@@ -184,27 +251,89 @@ class GazeboPerlinNavEnv(Node):
     def _get_cos_tilt(self) -> float:
         return float(max(0.0, math.cos(self.robot_roll) * math.cos(self.robot_pitch)))
 
+    def _get_geo_dist(self, x: float, y: float) -> float:
+        """Smooth bilinear lookup on the 2D geodesic shortest-path distance field (training reward only)."""
+        euc = float(math.hypot(self.goal_x - x, self.goal_y - y))
+        if self._geo_grid is None or self._geo_xs is None or self._geo_ys is None:
+            return euc
+        xs = self._geo_xs
+        ys = self._geo_ys
+        dx = float(xs[1] - xs[0])
+        dy = float(ys[1] - ys[0])
+        fx = float(np.clip((x - float(xs[0])) / dx, 0.0, len(xs) - 1.0001))
+        fy = float(np.clip((y - float(ys[0])) / dy, 0.0, len(ys) - 1.0001))
+        ix = int(fx)
+        iy = int(fy)
+        tx = fx - ix
+        ty = fy - iy
+        g = self._geo_grid
+        d00 = float(g[ix, iy])
+        d10 = float(g[ix + 1, iy])
+        d01 = float(g[ix, iy + 1])
+        d11 = float(g[ix + 1, iy + 1])
+        val = (1.0 - tx) * (1.0 - ty) * d00 + tx * (1.0 - ty) * d10 + (1.0 - tx) * ty * d01 + tx * ty * d11
+        if not math.isfinite(val):
+            return euc
+        # Near the goal (<0.9m), blend cleanly to exact Euclidean distance
+        if euc < 0.90:
+            w = max(0.0, min(1.0, (euc - 0.30) / 0.60))
+            return w * val + (1.0 - w) * euc
+        return max(euc, val)
+
+    def _get_proprio_vec(self) -> np.ndarray:
+        """
+        16-D vector containing all actuator commands/states, 4 wheel angular velocities,
+        and 2 front wheel steering angles, scaled cleanly to O(1).
+        """
+        vec = np.array([
+            self.prev_a_exec[0],
+            self.prev_a_exec[1] / MAX_STEER_RAD,
+            self.prev_a_exec[2],
+            self.prev_a_exec[3] / MAX_STEER_RAD,
+            self.prev_a_exec[4],
+            self.prev_a_exec[5] / MAX_STEER_RAD,
+            self.prev_motor,
+            self.prev_steer / MAX_STEER_RAD,
+            self.last_v_cmd / MAX_VELOCITY,
+            self.last_w_cmd / 1.50,
+            self.wheel_omega[0] / 10.0,
+            self.wheel_omega[1] / 10.0,
+            self.wheel_omega[2] / 10.0,
+            self.wheel_omega[3] / 10.0,
+            self.front_steer_ang[0] / 0.65,
+            self.front_steer_ang[1] / 0.65,
+        ], dtype=np.float32)
+        return np.clip(vec, -3.0, 3.0)
+
     def _get_obs(self):
         return (
             self.latest_depth_u8.copy(),
             self.latest_lidar_256.copy(),
             self._get_goal_body_xy(),
             self._get_tilt_body_xy(),
+            self._get_proprio_vec(),
         )
 
     def wait_until_ready(self):
-        self.get_logger().info("Waiting for Gazebo sensors (/scan, /depth_camera, /sim/robot_pose, /clock)...")
-        while rclpy.ok() and (not self.pose_seen or self.scan_seq == 0 or self.depth_seq == 0 or self.sim_time <= 0.0):
+        self.get_logger().info("Waiting for Gazebo sensors (/scan, /depth_camera, /joint_states, /sim/robot_pose, /clock)...")
+        t0 = time.time()
+        while rclpy.ok() and (
+            not self.pose_seen
+            or self.scan_seq == 0
+            or self.depth_seq == 0
+            or self.sim_time <= 0.0
+            or (self.joint_seq == 0 and (time.time() - t0) < 6.0)
+        ):
             rclpy.spin_once(self, timeout_sec=0.05)
-        self.get_logger().info("Gazebo sensors ready.")
+        self.get_logger().info(f"Gazebo sensors ready (joint_seq={self.joint_seq}).")
 
-    def reset(self, max_terrain_height: float = 0.14, phase: int = 5):
+    def reset(self, max_terrain_height: float = 0.14, phase: int = 1, seed: int = None, start_idx: int = None):
         self.wait_until_ready()
 
         # 1. Stop robot cleanly
-        for _ in range(4):
+        for _ in range(2):
             self._publish_cmd_vel(0.0, 0.0)
-            self._spin_for_sim_dt(0.04, max_wall_sec=0.5)
+            self._spin_for_sim_dt(0.03, max_wall_sec=0.3)
 
         # 2. Remove old terrain model
         if self.episode_id > 0:
@@ -214,16 +343,32 @@ class GazeboPerlinNavEnv(Node):
                 "gz.msgs.Boolean",
                 f'name: "{COURSE_MODEL_NAME}" type: MODEL',
             )
-            self._spin_for_sim_dt(0.10, max_wall_sec=0.5)
+            self._spin_for_sim_dt(0.06, max_wall_sec=0.3)
 
-        # 3. Generate & spawn new high-res 20m x 12m 3D Perlin terrain mesh + pick 1 of 4 random starts
+        # 3. Use background-prefetched 3D Perlin terrain mesh if ready for this phase (0s meshgen wait!)
         self.episode_id += 1
-        meta = generate_perlin_terrain_episode(
-            episode_id=self.episode_id,
-            max_height=max_terrain_height,
-            pool_size=self.pool_size,
-            phase=phase,
-        )
+        meta = None
+        if (
+            self._prefetch_future is not None
+            and self._prefetch_key == (self.episode_id, int(phase))
+            and seed is None
+            and start_idx is None
+        ):
+            try:
+                meta = self._prefetch_future.result(timeout=30.0)
+            except Exception:
+                meta = None
+        self._prefetch_future = None
+        self._prefetch_key = None
+        if meta is None:
+            meta = generate_perlin_terrain_episode(
+                episode_id=self.episode_id,
+                max_height=max_terrain_height,
+                seed=seed,
+                start_idx=start_idx,
+                pool_size=self.pool_size,
+                phase=phase,
+            )
         run_gz_service(
             f"/world/{WORLD_NAME}/create",
             "gz.msgs.EntityFactory",
@@ -231,9 +376,37 @@ class GazeboPerlinNavEnv(Node):
             f'sdf_filename: "{meta["sdf_path"]}"',
         )
 
-        # 4. Teleport robot to the chosen quadrant start position facing the central Goal (0, 0)
+        # Kick off background mesh pre-generation for episode N+1 while episode N rolls out!
+        if seed is None and start_idx is None and self.pool_size == 0:
+            next_ep = self.episode_id + 1
+            self._prefetch_key = (next_ep, int(phase))
+            self._prefetch_future = self._prefetch_pool.submit(
+                generate_perlin_terrain_episode,
+                episode_id=next_ep,
+                max_height=max_terrain_height,
+                seed=None,
+                start_idx=None,
+                pool_size=self.pool_size,
+                phase=int(phase),
+            )
+
+        # 4. Teleport green Goal marker to randomized (goal_x, goal_y) and robot to randomized (start_x, start_y)
         sx, sy, syaw = meta["start_x"], meta["start_y"], meta["start_yaw"]
+        self.goal_x = float(meta.get("goal_x", GOAL_X))
+        self.goal_y = float(meta.get("goal_y", GOAL_Y))
         self.current_start_idx = meta["start_idx"]
+        self.current_has_dead_end = bool(meta.get("has_dead_end", False))
+        self.current_num_dead_ends = int(meta.get("num_dead_end_tunnels", int(self.current_has_dead_end)))
+        self.current_graph_path_m = float(meta.get("graph_path_m", math.hypot(self.goal_x - sx, self.goal_y - sy)))
+        self.current_direct_dist_m = float(meta.get("direct_dist_m", math.hypot(self.goal_x - sx, self.goal_y - sy)))
+
+        run_gz_service(
+            f"/world/{WORLD_NAME}/set_pose",
+            "gz.msgs.Pose",
+            "gz.msgs.Boolean",
+            f'name: "point_b_marker" position {{ x: {self.goal_x:.4f} y: {self.goal_y:.4f} z: 0.003 }}',
+        )
+
         qz = math.sin(0.5 * syaw)
         qw = math.cos(0.5 * syaw)
         req = (
@@ -241,31 +414,70 @@ class GazeboPerlinNavEnv(Node):
             f'position {{ x: {sx:.4f} y: {sy:.4f} z: {START_Z} }} '
             f'orientation {{ x: 0.0 y: 0.0 z: {qz:.6f} w: {qw:.6f} }}'
         )
-        for _ in range(2):
-            run_gz_service(
-                f"/world/{WORLD_NAME}/set_pose",
-                "gz.msgs.Pose",
-                "gz.msgs.Boolean",
-                req,
-            )
-            self._publish_cmd_vel(0.0, 0.0)
-            self._spin_for_sim_dt(0.15, max_wall_sec=1.0)
+        run_gz_service(
+            f"/world/{WORLD_NAME}/set_pose",
+            "gz.msgs.Pose",
+            "gz.msgs.Boolean",
+            req,
+        )
+        self._publish_cmd_vel(0.0, 0.0)
+        self._spin_for_sim_dt(0.18, max_wall_sec=1.0)
 
-        # Wait for fresh /scan and /depth_camera frames on the new terrain
         s0, d0 = self.scan_seq, self.depth_seq
         t_w = time.time()
         while rclpy.ok() and (self.scan_seq <= s0 or self.depth_seq <= d0) and (time.time() - t_w < 2.0):
             rclpy.spin_once(self, timeout_sec=0.01)
 
         self.step_idx = 0
+        self.active_max_steps = phase_max_steps(phase, path_m=self.current_graph_path_m)
+        self.prev_a_exec.fill(0.0)
         self.prev_motor = 0.0
         self.prev_steer = 0.0
-        self.prev_goal_dist = float(math.hypot(GOAL_X - self.robot_x, GOAL_Y - self.robot_y))
+        self.last_v_cmd = 0.0
+        self.last_w_cmd = 0.0
+        self._geo_xs = meta.get("geo_xs", None)
+        self._geo_ys = meta.get("geo_ys", None)
+        self._geo_grid = meta.get("geo_dist_grid", None)
+        self._pos_hist.clear()
+        self._pos_hist.append((float(self.robot_x), float(self.robot_y)))
+        self._stuck_hist.clear()
+        self._stuck_hist.append((float(self.robot_x), float(self.robot_y)))
+        self.prev_goal_dist = float(math.hypot(self.goal_x - self.robot_x, self.goal_y - self.robot_y))
+        self.prev_geo_dist = self._get_geo_dist(self.robot_x, self.robot_y)
         self.prev_cos_tilt = self._get_cos_tilt()
+        aw, ah = meta.get("arena_dims", (20.0, 12.0) if int(phase) <= 2 else (14.0, 14.0))
+        map_kind = "v1 Perlin Arch" if int(phase) <= 2 else "v2 Organic Maze"
+        if os.environ.get("GZ_WORKER_ID", "0") == "0":
+            try:
+                topo_payload = {
+                    "episode_id": int(self.episode_id),
+                    "phase": int(phase),
+                    "arena_dims": [float(aw), float(ah)],
+                    "nodes_xy": meta.get("nodes_xy", []),
+                    "adj_idx": meta.get("adj_idx", []),
+                    "start_idx": int(self.current_start_idx),
+                    "goal_idx": int(meta.get("goal_idx", -1)),
+                    "start_xy": [round(float(sx), 3), round(float(sy), 3)],
+                    "goal_xy": [round(float(self.goal_x), 3), round(float(self.goal_y), 3)],
+                    "shortest_path_idx": meta.get("shortest_path_idx", []),
+                    "graph_path_m": round(float(self.current_graph_path_m), 2),
+                    "direct_dist_m": round(float(self.current_direct_dist_m), 2),
+                    "max_steps": int(self.active_max_steps),
+                    "num_dead_ends": int(self.current_num_dead_ends),
+                    "ts": round(time.time(), 3),
+                }
+                tmp_topo = "/tmp/live_maze_topo_v2.json.tmp"
+                with open(tmp_topo, "w", encoding="utf-8") as tf:
+                    json.dump(topo_payload, tf)
+                os.replace(tmp_topo, "/tmp/live_maze_topo_v2.json")
+            except OSError:
+                pass
         self.get_logger().info(
-            f"[Episode #{self.episode_id} | Phase {int(phase)}/5 | Start #{self.current_start_idx} ({sx:+.1f},{sy:+.1f})] "
-            f"Spawned 20x12m Perlin mesh (tris={meta['num_triangles']}, max_z={meta['max_elevation_m']:.2f}m, "
-            f"de={meta['dead_end_ratio']:.3f})"
+            f"[Episode #{self.episode_id} | Phase {int(phase)}/{MAX_CURRICULUM_PHASE} | "
+            f"Start ({sx:+.1f},{sy:+.1f}) -> Goal ({self.goal_x:+.1f},{self.goal_y:+.1f}) | "
+            f"d={self.current_direct_dist_m:.1f}m path={self.current_graph_path_m:.1f}m "
+            f"max_steps={self.active_max_steps} DE_nodes={self.current_num_dead_ends}] "
+            f"Spawned {aw:.0f}x{ah:.0f}m {map_kind} (tris={meta['num_triangles']}, max_z={meta['max_elevation_m']:.2f}m)"
         )
         return self._get_obs()
 
@@ -276,6 +488,10 @@ class GazeboPerlinNavEnv(Node):
         self.step_idx += 1
         s0, d0 = self.scan_seq, self.depth_seq
         t_step_sim0 = self.sim_time
+        self.prev_a_exec = np.asarray(a_exec[:6], dtype=np.float32).copy()
+        act_msg = Float32MultiArray()
+        act_msg.data = [float(x) for x in self.prev_a_exec]
+        self.act_pub.publish(act_msg)
 
         for j in range(3):
             m_j = float(a_exec[2 * j])
@@ -284,7 +500,6 @@ class GazeboPerlinNavEnv(Node):
                 m_j, d_j, self.prev_motor, self.prev_steer, self._get_cos_tilt()
             )
             self._publish_cmd_vel(v_j, w_j)
-            # Lock strictly to sim /clock (cumulative target so zero drift accumulates across the 3 sub-steps)
             target_sim = t_step_sim0 + 0.10 * (j + 1)
             t_wall0 = time.time()
             while rclpy.ok():
@@ -294,14 +509,28 @@ class GazeboPerlinNavEnv(Node):
                 if (time.time() - t_wall0) >= 2.0:
                     break
 
-        # Ensure at least one fresh LiDAR and depth frame arrived during the 0.3s macro-step
         t_sync = time.time()
         while rclpy.ok() and (self.scan_seq <= s0 or self.depth_seq <= d0) and (time.time() - t_sync < 0.25):
             rclpy.spin_once(self, timeout_sec=0.005)
 
         curr_obs = self._get_obs()
-        curr_goal_dist = float(math.hypot(GOAL_X - self.robot_x, GOAL_Y - self.robot_y))
+        curr_goal_dist = float(math.hypot(self.goal_x - self.robot_x, self.goal_y - self.robot_y))
+        curr_geo_dist = self._get_geo_dist(self.robot_x, self.robot_y)
         curr_cos_tilt = self._get_cos_tilt()
+
+        self._pos_hist.append((float(self.robot_x), float(self.robot_y)))
+        self._stuck_hist.append((float(self.robot_x), float(self.robot_y)))
+        is_stalled = False
+        if self.step_idx >= 6 and len(self._pos_hist) >= 6:
+            ox, oy = self._pos_hist[0]
+            if math.hypot(self.robot_x - ox, self.robot_y - oy) < 0.12:
+                is_stalled = True
+        stuck_timeout = False
+        if self.step_idx >= 80 and len(self._stuck_hist) >= 80:
+            xs_s = [p[0] for p in self._stuck_hist]
+            ys_s = [p[1] for p in self._stuck_hist]
+            if (max(xs_s) - min(xs_s)) < 0.25 and (max(ys_s) - min(ys_s)) < 0.25:
+                stuck_timeout = True
 
         reward_vec, done, info = compute_step_reward(
             prev_goal_dist=self.prev_goal_dist,
@@ -312,8 +541,14 @@ class GazeboPerlinNavEnv(Node):
             roll=self.robot_roll,
             pitch=self.robot_pitch,
             step_idx=self.step_idx,
-            max_steps=self.max_steps_per_ep,
+            max_steps=self.active_max_steps,
+            prev_geo_dist=self.prev_geo_dist,
+            curr_geo_dist=curr_geo_dist,
+            is_stalled=is_stalled,
+            stuck_timeout=stuck_timeout,
         )
+        info["has_dead_end"] = self.current_has_dead_end
         self.prev_goal_dist = curr_goal_dist
+        self.prev_geo_dist = curr_geo_dist
         self.prev_cos_tilt = curr_cos_tilt
         return curr_obs, reward_vec, done, info

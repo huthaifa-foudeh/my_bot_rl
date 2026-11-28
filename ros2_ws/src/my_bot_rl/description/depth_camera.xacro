@@ -41,6 +41,8 @@
     </gazebo>
 
     <gazebo reference="depth_camera_frame">
+        <mu1>0.15</mu1>
+        <mu2>0.15</mu2>
         <sensor name="depth_camera" type="depth_camera">
             <pose>0 0 0 0 0 0</pose>
             <always_on>true</always_on>
@@ -62,4 +64,30 @@
             <gz_frame_id>depth_camera_link_optical</gz_frame_id>
         </sensor>
     </gazebo>
+
+    <!-- Monitor-only overhead/chase depth camera (ZERO mass, ZERO collision, NOT fed to RL policy) -->
+    <xacro:if value="$(arg enable_chase_cam)">
+        <gazebo reference="base_link">
+            <sensor name="chase_depth_camera" type="depth_camera">
+                <pose>-0.48 0 0.85 0 0.88 0</pose>
+                <always_on>true</always_on>
+                <visualize>false</visualize>
+                <update_rate>6</update_rate>
+                <topic>chase_depth_camera</topic>
+                <camera>
+                    <horizontal_fov>1.45</horizontal_fov>
+                    <image>
+                        <width>128</width>
+                        <height>128</height>
+                        <format>R_FLOAT32</format>
+                    </image>
+                    <clip>
+                        <near>0.1</near>
+                        <far>10.0</far>
+                    </clip>
+                </camera>
+                <gz_frame_id>base_link</gz_frame_id>
+            </sensor>
+        </gazebo>
+    </xacro:if>
 </robot>

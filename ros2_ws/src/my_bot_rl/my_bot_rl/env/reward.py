@@ -68,8 +68,8 @@ def quat_to_rpy(qx: float, qy: float, qz: float, qw: float) -> tuple[float, floa
 
 
 def goal_centered_gaussian_16(goal_dist: float) -> np.ndarray:
-    """Constant-center 16-D Goal Gaussian profile (sharpens toward sigma_min=2 as dist->0)."""
-    sigma = float(np.clip(4.0 * goal_dist, 2.0, 48.0))
+    """Constant-center 16-D Goal Gaussian profile (sigma_min=2 as dist->0; sigma_max=120 spans 30m geodesic detours)."""
+    sigma = float(np.clip(4.0 * goal_dist, 2.0, 120.0))
     return np.exp(-_RADIAL_D2 / (2.0 * sigma * sigma)).astype(np.float32)
 
 
@@ -127,14 +127,25 @@ def compute_step_reward(
     pitch: float,
     step_idx: int,
     max_steps: int = 140,
+    prev_geo_dist: float = None,
+    curr_geo_dist: float = None,
+    is_stalled: bool = False,
+    stuck_timeout: bool = False,
 ) -> tuple[np.ndarray, bool, dict]:
     """
     Compute the 48-D decomposed reward vector R_t = [r_goal(16), r_tilt(16), r_prox(16)].
+    Uses geodesic shortest-path distance (when provided) for r_goal progress so backing out of
+    wall dents / dead ends gives immediate positive reward while policy observations stay 100% mapless!
     """
-    # 1. Goal change toward desired sharp peak (sigma -> sigma_min): positive when moving closer
-    p_goal_prev = goal_centered_gaussian_16(prev_goal_dist)
-    p_goal_curr = goal_centered_gaussian_16(curr_goal_dist)
+    d_prev = float(prev_goal_dist if prev_geo_dist is None else prev_geo_dist)
+    d_curr = float(curr_goal_dist if curr_geo_dist is None else curr_geo_dist)
+
+    # 1. Geodesic goal progress toward sharp peak + time step cost + anti-stall penalty
+    p_goal_prev = goal_centered_gaussian_16(d_prev)
+    p_goal_curr = goal_centered_gaussian_16(d_curr)
     r_goal = 25.0 * (p_goal_prev - p_goal_curr) - 0.03
+    if is_stalled:
+        r_goal = r_goal - 0.04
 
     # 2. Tilt change toward desired flat ground (sigma -> 350, p -> 1): mild on hills, sharp on rollover
     p_tilt_prev = tilt_centered_gaussian_16(prev_cos_tilt)
@@ -155,8 +166,8 @@ def compute_step_reward(
         r_tilt = r_tilt - 12.0
         done = True
         reason = "rollover"
-    elif step_idx >= max_steps:
-        r_goal = r_goal - 1.0
+    elif step_idx >= max_steps or stuck_timeout:
+        r_goal = r_goal - 3.0
         done = True
         reason = "timeout"
 
@@ -167,7 +178,9 @@ def compute_step_reward(
     info = {
         "reason": reason,
         "goal_dist": float(curr_goal_dist),
-        "delta_progress": float(prev_goal_dist - curr_goal_dist),
+        "geo_dist": float(d_curr),
+        "delta_progress": float(d_prev - d_curr),
+        "is_stalled": bool(is_stalled),
         "scalar_reward": scalar_summary,
         "r_goal_mean": float(r_goal.mean()),
         "r_tilt_mean": float(r_tilt.mean()),

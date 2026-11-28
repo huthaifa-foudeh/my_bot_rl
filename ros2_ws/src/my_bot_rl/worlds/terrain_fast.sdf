@@ -2,7 +2,7 @@
 <sdf version="1.9">
   <world name="obstacle_course">
     <physics name="1ms" type="ignored">
-      <max_step_size>0.003</max_step_size>
+      <max_step_size>0.004</max_step_size>
       <real_time_factor>0.0</real_time_factor>
     </physics>
 
@@ -25,8 +25,8 @@
         <scene>scene</scene>
         <ambient_light>0.5 0.5 0.5</ambient_light>
         <background_color>0.15 0.17 0.20</background_color>
-        <!-- Overhead view of 20m x 12m (4x area) arena: 4 blue Start pads, central green Goal pad -->
-        <camera_pose>0.0 -13.5 14.5 0 0.80 1.5708</camera_pose>
+        <!-- Overhead view framing both 20m x 12m (P1-P2) and 14m x 14m (P3-P8) arenas -->
+        <camera_pose>0.0 -16.5 18.5 0 0.80 1.5708</camera_pose>
       </plugin>
 
       <plugin filename="EntityContextMenuPlugin" name="Entity context menu">
@@ -166,77 +166,9 @@
       </link>
     </model>
 
-    <!-- Arena perimeter walls: inner surfaces at x = +/-10.0, y = +/-6.0 (20m x 12m = 4x area) -->
-    <model name="arena_walls">
-      <static>true</static>
-      <link name="west_wall">
-        <pose>-10.1 0.0 0.4 0 0 0</pose>
-        <collision name="col"><geometry><box><size>0.2 12.4 0.8</size></box></geometry></collision>
-        <visual name="vis">
-          <geometry><box><size>0.2 12.4 0.8</size></box></geometry>
-          <material><ambient>0.55 0.58 0.62 1</ambient><diffuse>0.65 0.68 0.72 1</diffuse></material>
-        </visual>
-      </link>
-      <link name="east_wall">
-        <pose>10.1 0.0 0.4 0 0 0</pose>
-        <collision name="col"><geometry><box><size>0.2 12.4 0.8</size></box></geometry></collision>
-        <visual name="vis">
-          <geometry><box><size>0.2 12.4 0.8</size></box></geometry>
-          <material><ambient>0.55 0.58 0.62 1</ambient><diffuse>0.65 0.68 0.72 1</diffuse></material>
-        </visual>
-      </link>
-      <link name="south_wall">
-        <pose>0.0 -6.1 0.4 0 0 0</pose>
-        <collision name="col"><geometry><box><size>20.4 0.2 0.8</size></box></geometry></collision>
-        <visual name="vis">
-          <geometry><box><size>20.4 0.2 0.8</size></box></geometry>
-          <material><ambient>0.55 0.58 0.62 1</ambient><diffuse>0.65 0.68 0.72 1</diffuse></material>
-        </visual>
-      </link>
-      <link name="north_wall">
-        <pose>0.0 6.1 0.4 0 0 0</pose>
-        <collision name="col"><geometry><box><size>20.4 0.2 0.8</size></box></geometry></collision>
-        <visual name="vis">
-          <geometry><box><size>20.4 0.2 0.8</size></box></geometry>
-          <material><ambient>0.55 0.58 0.62 1</ambient><diffuse>0.65 0.68 0.72 1</diffuse></material>
-        </visual>
-      </link>
-    </model>
+    <!-- Arena perimeter walls are spawned dynamically inside course_obstacles (20x12m in P1-P2, 14x14m in P3-P8) -->
 
-    <!-- 4 Start Position visual markers (blue pads in the 4 quadrants) -->
-    <model name="point_a_markers">
-      <static>true</static>
-      <link name="pad_sw">
-        <pose>-7.5 -3.8 0.003 0 0 0</pose>
-        <visual name="pad">
-          <geometry><cylinder><radius>0.48</radius><length>0.006</length></cylinder></geometry>
-          <material><ambient>0.1 0.45 0.95 1</ambient><diffuse>0.15 0.55 1.0 1</diffuse><emissive>0.05 0.2 0.5 1</emissive></material>
-        </visual>
-      </link>
-      <link name="pad_nw">
-        <pose>-7.5 3.8 0.003 0 0 0</pose>
-        <visual name="pad">
-          <geometry><cylinder><radius>0.48</radius><length>0.006</length></cylinder></geometry>
-          <material><ambient>0.1 0.45 0.95 1</ambient><diffuse>0.15 0.55 1.0 1</diffuse><emissive>0.05 0.2 0.5 1</emissive></material>
-        </visual>
-      </link>
-      <link name="pad_se">
-        <pose>7.5 -3.8 0.003 0 0 0</pose>
-        <visual name="pad">
-          <geometry><cylinder><radius>0.48</radius><length>0.006</length></cylinder></geometry>
-          <material><ambient>0.1 0.45 0.95 1</ambient><diffuse>0.15 0.55 1.0 1</diffuse><emissive>0.05 0.2 0.5 1</emissive></material>
-        </visual>
-      </link>
-      <link name="pad_ne">
-        <pose>7.5 3.8 0.003 0 0 0</pose>
-        <visual name="pad">
-          <geometry><cylinder><radius>0.48</radius><length>0.006</length></cylinder></geometry>
-          <material><ambient>0.1 0.45 0.95 1</ambient><diffuse>0.15 0.55 1.0 1</diffuse><emissive>0.05 0.2 0.5 1</emissive></material>
-        </visual>
-      </link>
-    </model>
-
-    <!-- Point B (Target) visual marker: green pad + overhead floating beacon at (0.0, 0.0) -->
+    <!-- Point B (Target) visual marker: green pad + overhead floating beacon (teleported per episode) -->
     <model name="point_b_marker">
       <static>true</static>
       <pose>0.0 0.0 0.003 0 0 0</pose>

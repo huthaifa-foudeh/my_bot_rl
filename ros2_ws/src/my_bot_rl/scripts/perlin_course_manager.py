@@ -20,8 +20,8 @@ from tf2_msgs.msg import TFMessage
 from my_bot_rl.env.nav_env import COURSE_MODEL_NAME, ROBOT_NAME, START_Z, WORLD_NAME, run_gz_service
 from my_bot_rl.env.reward import GOAL_TOLERANCE, GOAL_X, GOAL_Y, quat_to_rpy
 
-# Same termination rules as training (nav_env + reward.py): 110 macro-steps x 0.3 s sim, 46 deg rollover
-EVAL_TIMEOUT_SIM_S = 140 * 0.3
+# Same termination rules as v2 training (nav_env + reward.py): 260 macro-steps x 0.3 s = 78.0 s sim, 46 deg rollover
+EVAL_TIMEOUT_SIM_S = 260 * 0.3
 ROLLOVER_RAD = math.radians(46.0)
 from my_bot_rl.terrain.perlin import START_X, START_Y, generate_perlin_terrain_episode
 

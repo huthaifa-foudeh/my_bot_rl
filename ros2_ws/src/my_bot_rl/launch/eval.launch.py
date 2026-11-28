@@ -1,8 +1,7 @@
 """
-Phase 8: Live Evaluation & Deployment Launch File.
-Launches Gazebo (GUI by default, or headless:=true), the standalone 128x128 exponential
-grayscale depth viewer, the 3D Perlin-noise terrain manager, and the trained 80-token
-RecedingHorizonPolicyNode running on the RTX 3070.
+Live Evaluation & Deployment Launch File (ros2_gazebo_v2 — 30m x 18m Arena, 96-Token Memory Actor).
+Launches Gazebo (GUI by default), the unified live_monitor.py dashboard (replacing depth_viewer.py),
+the 3D Perlin-noise terrain manager, and the 96-token RecedingHorizonPolicyNode.
 """
 
 import os
@@ -36,7 +35,7 @@ def generate_launch_description():
 
     rsp = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(pkg_share, 'launch', 'rsp.launch.py')),
-        launch_arguments={'use_sim_time': 'true'}.items(),
+        launch_arguments={'use_sim_time': 'true', 'enable_chase_cam': 'true'}.items(),
     )
 
     gazebo_gui = IncludeLaunchDescription(
@@ -61,8 +60,8 @@ def generate_launch_description():
         arguments=[
             '-topic', 'robot_description',
             '-name', 'my_bot',
-            '-x', '-7.5',
-            '-y', '-3.8',
+            '-x', '-5.00',
+            '-y', '-5.00',
             '-z', '0.15',
         ],
         output='screen',
@@ -75,14 +74,17 @@ def generate_launch_description():
             '/cmd_vel@geometry_msgs/msg/Twist]gz.msgs.Twist',
             '/scan@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan',
             '/depth_camera@sensor_msgs/msg/Image[gz.msgs.Image',
+            '/chase_depth_camera@sensor_msgs/msg/Image[gz.msgs.Image',
             '/imu@sensor_msgs/msg/Imu[gz.msgs.IMU',
             '/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock',
             '/model/my_bot/pose@geometry_msgs/msg/Pose[gz.msgs.Pose',
             '/world/obstacle_course/dynamic_pose/info@tf2_msgs/msg/TFMessage[gz.msgs.Pose_V',
+            '/world/obstacle_course/model/my_bot/joint_state@sensor_msgs/msg/JointState[gz.msgs.Model',
         ],
         remappings=[
             ('/model/my_bot/pose', '/sim/robot_pose'),
             ('/world/obstacle_course/dynamic_pose/info', '/sim/ground_truth_poses'),
+            ('/world/obstacle_course/model/my_bot/joint_state', '/joint_states'),
         ],
         output='screen',
     )
@@ -103,10 +105,10 @@ def generate_launch_description():
         output='screen',
     )
 
-    depth_viewer = Node(
+    live_monitor = Node(
         package=package_name,
-        executable='depth_viewer.py',
-        name='depth_viewer',
+        executable='live_monitor.py',
+        name='live_monitor',
         condition=UnlessCondition(headless),
         output='screen',
     )
@@ -115,7 +117,7 @@ def generate_launch_description():
         DeclareLaunchArgument('headless', default_value='false'),
         DeclareLaunchArgument(
             'ckpt_path',
-            default_value=os.path.join(CKPT_DIR, "flagship_actor.pt"),
+            default_value=os.path.join(CKPT_DIR, "best_actor.pt"),
         ),
         egl_env,
         py_env,
@@ -126,5 +128,5 @@ def generate_launch_description():
         bridge,
         perlin_manager,
         policy_node,
-        depth_viewer,
+        live_monitor,
     ])

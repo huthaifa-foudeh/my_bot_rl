@@ -17,6 +17,7 @@ install(
     scripts/worker_collector.py
     scripts/policy_node.py
     scripts/perlin_course_manager.py
+    scripts/live_monitor.py
     scripts/depth_viewer.py
     scripts/launch_parallel_training.sh
   DESTINATION lib/${PROJECT_NAME}
