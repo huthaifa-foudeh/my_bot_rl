@@ -7,6 +7,14 @@ and the replay buffers are 0.7–1 GB. Total size: about 2.9 GB for v1 and 3.4 G
 Google Drive / Hugging Face Hub. Only a few files are needed to run the project (★). Put them in
 `ros2_ws/src/my_bot_rl/checkpoints/` or set `MY_BOT_RL_CKPT_DIR`.
 
+**Download (GitHub Releases):**
+- v2: [`best_actor.pt`, `phase7_passed_50pct.pt`](../../../releases/tag/v2.0)
+- v1: [`flagship_actor.pt`](../../../releases/tag/v1.0)
+
+```bash
+gh release download v2.0 -D ros2_ws/src/my_bot_rl/checkpoints
+```
+
 Verify after download:
 ```bash
 cd ros2_ws/src/my_bot_rl/checkpoints

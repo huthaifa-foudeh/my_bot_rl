@@ -11,13 +11,18 @@ git commit -am "Set package maintainer"
 This rewrites every commit and tag, and also fills in `<maintainer>` in the three `package.xml` files.
 (Your GitHub noreply address is under GitHub → Settings → Emails.)
 
-## 2. Create the GitHub repository and push
+## 2. Get the repo onto your account
+The repo currently lives as a **private** repo on a friend's account, with the weights already attached as Releases.
+Easiest: ask them to **transfer** it to you (GitHub → Settings → Danger Zone → Transfer ownership). That keeps the
+history, tags and releases. After the transfer, run step 1 on a fresh clone and `git push --force --tags`.
+
+Or create your own repo from a clone:
 ```bash
 gh repo create my_bot_rl --private --source . --remote origin   # or --public
 git push -u origin main --tags
 ```
 
-## 3. Upload the model weights as a Release
+## 3. Upload the model weights as a Release (skip if transferred)
 Weights are too big for git (see [CHECKPOINTS.md](CHECKPOINTS.md)). Minimum set:
 - `best_actor.pt` (v2 latest), `phase7_passed_50pct.pt` (v2 graduated phase 7)
 - `flagship_actor.pt` (v1 flagship, for the `v1.0` tag)
