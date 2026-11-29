@@ -1,0 +1,12 @@
+# Python packages for the RL side (install into env_rl/, Python 3.11).
+# Versions match the reference machine (see pip_freeze_full_reference.txt for the full freeze;
+# packages listed there as "@ file:///..." come from the conda/RoboStack env, not pip).
+#   pip install -r environment/requirements_rl.txt
+--extra-index-url https://download.pytorch.org/whl/cu124
+torch==2.6.0+cu124
+numpy==1.26.4
+scipy==1.17.1
+scikit-image==0.26.0
+matplotlib==3.10.9
+pillow
+pyyaml

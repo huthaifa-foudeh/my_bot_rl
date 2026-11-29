@@ -1,5 +1,5 @@
 === OS & Kernel ===
-Linux name-System-Product-Name 7.0.0-43-generic #43-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:25:25 UTC 2026 x86_64 GNU/Linux
+Linux <hostname> 7.0.0-43-generic #43-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:25:25 UTC 2026 x86_64 GNU/Linux
 === CPU ===
 CPU(s):                                  12
 Model name:                              Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz

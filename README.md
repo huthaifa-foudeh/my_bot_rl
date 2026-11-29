@@ -27,7 +27,8 @@ my_bot_rl/
 │   ├── activate_rl.sh               source → activate.sh + PyTorch RL env
 │   ├── env.example.sh               copy to env.local.sh and set your conda paths
 │   ├── conda_env_ros2_jazzy_packages.txt   exact RoboStack/conda package list
-│   ├── pip_requirements_rl.txt      exact pip packages (PyTorch 2.6 CUDA 12.4, …)
+│   ├── requirements_rl.txt          pip packages (PyTorch 2.6 CUDA 12.4, NumPy, SciPy, …)
+│   ├── pip_freeze_full_reference.txt  full pip freeze of the reference machine
 │   └── system_hardware_info.txt     reference machine (i5-10400F, RTX 3070 8 GB, 14 GB RAM)
 │
 ├── ros2_ws/src/                     the ROS 2 workspace (colcon)
@@ -78,7 +79,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full picture.
 # ROS 2 Jazzy + Gazebo Harmonic via RoboStack (see environment/conda_env_ros2_jazzy_packages.txt)
 mamba create -p ./env -c robostack-jazzy -c conda-forge ros-jazzy-desktop ros-jazzy-ros-gz colcon-common-extensions python=3.11
 # PyTorch / RL packages
-python3.11 -m venv env_rl && env_rl/bin/pip install -r environment/pip_requirements_rl.txt
+python3.11 -m venv env_rl && env_rl/bin/pip install -r environment/requirements_rl.txt
 # Machine-specific paths (optional if you used ./env and ./env_rl)
 cp environment/env.example.sh environment/env.local.sh
 ```
