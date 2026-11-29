@@ -45,11 +45,11 @@
 - [docs/PUBLISHING.md](docs/PUBLISHING.md): خطوات النشر على GitHub (لوسام)
 
 ## التشغيل
-التفاصيل في [README.md](README.md). باختصار:
+بعد ما تجهّز البيئة (التفاصيل في [README.md](README.md)):
 ```bash
-source environment/activate_rl.sh
-cd ros2_ws && colcon build && cd .. && source environment/activate_rl.sh
-ros2 launch my_bot_rl eval.launch.py
+./start_simulation.sh     # تشوف الروبوت المدرّب بيسوق في Gazebo
+./start_training.sh       # تكمّل التدريب، وبتشوف Gazebo ولوحة المراقبة
 ```
+بتوقف أي واحد فيهم بـ **Ctrl+C**. التدريب بيحفظ الأوزان أول، وبعدين بيسكّر كل شي.
 
 </div>

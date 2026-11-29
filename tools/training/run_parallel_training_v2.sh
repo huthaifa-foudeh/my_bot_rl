@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Env options: GUI=true (show Gazebo for the learner w0), NUM_WORKERS=N (default 3)
 set -eo pipefail
 if [ -z "${MY_BOT_RL_ROOT:-}" ]; then
     MY_BOT_RL_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -29,20 +30,45 @@ sweep_partition_gz() {
     done
 }
 
+# Signal every process that belongs to a training partition (rl_v2_w0..w9).
+# The learner/workers run under `setsid`, so they are NOT in the terminal's process group.
+signal_partitions() {
+    local SIG="$1" MATCH="${2:-}"
+    for p in /proc/[0-9]*; do
+        local pid="${p#/proc/}"
+        [ "$pid" = "$$" ] && continue
+        grep -qaE "GZ_PARTITION=rl_v2_w[0-9]" "$p/environ" 2>/dev/null || continue
+        if [ -n "$MATCH" ] && ! grep -qa "$MATCH" "$p/cmdline" 2>/dev/null; then continue; fi
+        kill -"$SIG" "$pid" 2>/dev/null || true
+    done
+}
+partition_alive() {
+    local MATCH="${1:-}"
+    for p in /proc/[0-9]*; do
+        [ "${p#/proc/}" = "$$" ] && continue
+        grep -qaE "GZ_PARTITION=rl_v2_w[0-9]" "$p/environ" 2>/dev/null || continue
+        if [ -z "$MATCH" ] || grep -qa "$MATCH" "$p/cmdline" 2>/dev/null; then return 0; fi
+    done
+    return 1
+}
+
 cleanup() {
+    trap - EXIT INT TERM
     touch "$STOP_FLAG"
-    echo "Shutting down v2.7 Option B parallel training..."
+    echo "Shutting down parallel training (saving weights + replay buffer, up to ~90 s)..."
+    # 1. stop the auto-recycling loops so nothing respawns
     for p in "${PIDS[@]}"; do
-        kill -TERM -"$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null || true
+        kill -KILL "$p" 2>/dev/null || true
     done
-    sleep 2
-    for p in "${PIDS[@]}"; do
-        kill -KILL -"$p" 2>/dev/null || kill -KILL "$p" 2>/dev/null || true
-    done
-    for part in rl_v2_w0 rl_v2_w1 rl_v2_w2 rl_v2_w3; do
-        sweep_partition_gz "$part"
-    done
+    # 2. Ctrl+C the learner directly -> train.py saves best_actor.pt + replay_buffer/ + training_report.json
+    signal_partitions INT "train.py"
+    for _ in $(seq 1 90); do partition_alive "train.py" || break; sleep 1; done
+    # 3. stop workers / Gazebo / bridges, then force-kill anything left
+    signal_partitions INT
+    for _ in $(seq 1 10); do partition_alive || break; sleep 1; done
+    signal_partitions KILL
     rm -f "$STOP_FLAG"
+    echo "Training stopped."
 }
 trap cleanup EXIT INT TERM
 
@@ -67,7 +93,7 @@ run_master_loop() {
             export GZ_WORKER_ID=0
             export RL_STOP_AT_TD3_EP="${RL_STOP_AT_TD3_EP:-0}"
             exec setsid nice -n 5 ros2 launch my_bot_rl train.launch.py \
-                gui:=false \
+                gui:="${GUI:-false}" \
                 launch_monitor:=false \
                 warmup_episodes:=10 \
                 bc_updates:=600 \
@@ -119,13 +145,11 @@ run_worker_loop() {
     done
 }
 
-run_worker_loop 1 &
-PIDS+=("$!")
-sleep 3
-run_worker_loop 2 &
-PIDS+=("$!")
-sleep 3
-run_worker_loop 3 &
-PIDS+=("$!")
+# NUM_WORKERS (default 3): extra headless CPU collectors. Use fewer on a laptop.
+for WID in $(seq 1 "${NUM_WORKERS:-3}"); do
+    run_worker_loop "$WID" &
+    PIDS+=("$!")
+    sleep 3
+done
 
 wait "$W0_LOOP_PID"

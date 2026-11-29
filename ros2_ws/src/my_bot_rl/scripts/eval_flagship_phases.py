@@ -120,7 +120,7 @@ def main():
                         g_t = torch.from_numpy(goal_xy).unsqueeze(0).to(device)
                         t_t = torch.from_numpy(tilt_xy).unsqueeze(0).to(device)
                         p_t = torch.from_numpy(proprio_vec).unsqueeze(0).to(device)
-                        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=(device.type == "cuda")):
+                        with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=(device.type == "cuda" and torch.cuda.is_bf16_supported(including_emulation=False))):
                             _, a_exec_t, _, mem_out = actor(
                                 d_t, l_t, g_t, tilt_input=t_t, proprio_input=p_t, mem_in=mem_curr, save_attn=True
                             )

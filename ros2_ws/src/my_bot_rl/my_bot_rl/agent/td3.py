@@ -52,7 +52,13 @@ class TD3Agent:
         use_amp: bool = True,
     ):
         self.device = torch.device(device if torch.cuda.is_available() else "cpu")
-        self.use_amp = bool(use_amp and self.device.type == "cuda")
+        # BF16 autocast only where the GPU supports it natively (Ampere+). On older cards
+        # (e.g. Pascal Quadro P620 / GTX 10xx) BF16 is emulated and slower than FP32.
+        self.use_amp = bool(
+            use_amp
+            and self.device.type == "cuda"
+            and torch.cuda.is_bf16_supported(including_emulation=False)
+        )
         self.lr_actor = float(lr_actor)
         self.lr_critic = float(lr_critic)
         self.mem_lr_mult = float(mem_lr_mult)

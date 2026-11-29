@@ -75,14 +75,25 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full picture.
 ## Quick start
 
 ### 1. Environment
+
+**Option A — Ubuntu 24.04 with ROS 2 Jazzy from apt (simplest):**
 ```bash
-# ROS 2 Jazzy + Gazebo Harmonic via RoboStack (see environment/conda_env_ros2_jazzy_packages.txt)
-mamba create -p ./env -c robostack-jazzy -c conda-forge ros-jazzy-desktop ros-jazzy-ros-gz colcon-common-extensions python=3.11
-# PyTorch / RL packages
-python3.11 -m venv env_rl && env_rl/bin/pip install -r environment/requirements_rl.txt
-# Machine-specific paths (optional if you used ./env and ./env_rl)
-cp environment/env.example.sh environment/env.local.sh
+sudo apt install ros-jazzy-desktop ros-jazzy-ros-gz ros-jazzy-xacro python3-colcon-common-extensions \
+                 python3-scipy python3-skimage python3-matplotlib python3-tk
+python3 -m venv --system-site-packages env_rl          # keeps rclpy / numpy from apt visible
+env_rl/bin/pip install --index-url https://download.pytorch.org/whl/cu124 torch==2.6.0
 ```
+`environment/activate.sh` detects `/opt/ros/jazzy` automatically.
+
+**Option B — RoboStack conda (any Linux):**
+```bash
+mamba create -p ./env -c robostack-jazzy -c conda-forge ros-jazzy-desktop ros-jazzy-ros-gz colcon-common-extensions python=3.11
+python3.11 -m venv env_rl && env_rl/bin/pip install -r environment/requirements_rl.txt
+cp environment/env.example.sh environment/env.local.sh   # only if your paths differ
+```
+
+GPU note: BF16 mixed precision is used only on GPUs with native BF16 (RTX 30xx+). Older cards
+(e.g. GTX 10xx / Quadro P-series) run in FP32 automatically. Training needs about 2 GB of VRAM.
 
 ### 2. Build
 ```bash
@@ -97,19 +108,21 @@ Weights are not in git. Download them (see [docs/CHECKPOINTS.md](docs/CHECKPOINT
 
 ### 4. Run
 ```bash
-# Live evaluation in Gazebo GUI + live monitor (default: checkpoints/best_actor.pt)
-ros2 launch my_bot_rl eval.launch.py
+./start_simulation.sh                       # watch the trained robot in Gazebo + live monitor (best_actor.pt)
+./start_simulation.sh phase7_passed_50pct   # any checkpoint by name
+./start_training.sh                         # continue training: Gazebo GUI for the learner + 2 headless workers
+GUI=false NUM_WORKERS=3 ./start_training.sh # faster, no GUI
+```
+Stop either one with **Ctrl+C**: training saves `best_actor.pt`, `replay_buffer/` and `training_report.json`
+first (up to about 30 s), then closes every Gazebo instance. Logs: `/tmp/v24_train_w0.log` (learner), `/tmp/v24_train_w1.log`…
+
+Lower-level commands:
+```bash
 ros2 launch my_bot_rl eval.launch.py ckpt_path:=$MY_BOT_RL_CKPT_DIR/phase7_passed_50pct.pt
-
-# Benchmark across curriculum phases
-ros2 run my_bot_rl eval_flagship_phases.py --ckpt <path.pt> --trials-per-phase 5
-
-# Training (v2): GPU learner w0 + 3 headless CPU collectors
-bash tools/training/run_parallel_training_v2.sh
-bash tools/monitoring/live_monitor.sh          # attach the live dashboard
-
-# Spec / TD3 self-tests (needs the activated env for torch + rclpy, no Gazebo)
-python3 ros2_ws/src/my_bot_rl/test/test_spec_and_td3.py
+ros2 run my_bot_rl eval_flagship_phases.py --ckpt <path.pt> --trials-per-phase 5   # benchmark
+bash tools/training/run_parallel_training_v2.sh                                   # GUI / NUM_WORKERS env vars
+bash tools/monitoring/live_monitor.sh                                             # attach the dashboard
+python3 ros2_ws/src/my_bot_rl/test/test_spec_and_td3.py                           # self-tests (no Gazebo)
 ```
 
 ### Environment variables
