@@ -167,11 +167,13 @@ def run_all_tests():
     print(f"[PASS 3] Ring Buffer Burn-In(3)+4-Step BPTT Wrap-Around Safe & Terminal Included (done_frac={term_frac:.3f}).")
 
     # 4. RTX 3070 CUDA Zero-State Burn-In(3) + 4-Step BPTT (seq_batch_size=32 -> 128 Critic trans) + L_mem_aux
-    torch.cuda.reset_peak_memory_stats()
-    agent = TD3Agent(mlp_width=256, critic_width=256, shared_critic_backbone=True, device="cuda")
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    if dev == "cuda":
+        torch.cuda.reset_peak_memory_stats()
+    agent = TD3Agent(mlp_width=256, critic_width=256, shared_critic_backbone=True, device=dev)
     assert len(agent.actor_opt.param_groups) == 2
     assert abs(agent.actor_opt.param_groups[1]["lr"] - 3.0 * agent.lr_actor) < 1e-8
-    buf = RingReplayBuffer(capacity=2000, device="cuda")
+    buf = RingReplayBuffer(capacity=2000, device=dev)
     agent.reset_episode_memory()
     for i in range(240):
         d_s = np.random.randint(0, 255, size=(128, 128), dtype=np.uint8)
@@ -214,9 +216,10 @@ def run_all_tests():
     t_gpu0 = time.perf_counter()
     for _ in range(6):
         metrics = agent.update(batch=None, seq4=buf.sample_seq4(32), dagger_weight=0.10)
-    torch.cuda.synchronize()
+    if dev == "cuda":
+        torch.cuda.synchronize()
     ms_per_upd = (time.perf_counter() - t_gpu0) * 1000.0 / 6.0
-    peak_mib = torch.cuda.max_memory_allocated() / (1024.0 * 1024.0)
+    peak_mib = torch.cuda.max_memory_allocated() / (1024.0 * 1024.0) if dev == "cuda" else 0.0
     g_mem_gate = float(agent.actor.backbone.mem_gate.bias.grad.norm().item())
     g_mem_mlp = float(agent.actor.backbone.mem_mlp.fc1.weight.grad.norm().item())
     assert "actor_loss" in metrics and "mem_aux_loss" in metrics and np.isfinite(metrics["mem_aux_loss"])

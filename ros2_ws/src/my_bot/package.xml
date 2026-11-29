@@ -3,8 +3,8 @@
 <package format="3">
   <name>my_bot</name>
   <version>0.0.0</version>
-  <description>TODO: Package description</description>
-  <maintainer email="my_email@email.com">MY NAME</maintainer>
+  <description>Base robot description (URDF/xacro), Gazebo worlds and simulation launch for the 4-wheel Ackermann robot</description>
+  <maintainer email="wesam@example.invalid">Wesam</maintainer>
   <license>TODO: License declaration</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
