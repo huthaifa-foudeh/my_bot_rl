@@ -7,7 +7,7 @@ find_package(ament_cmake_python REQUIRED)
 ament_python_install_package(${PROJECT_NAME})
 
 install(
-  DIRECTORY description launch worlds
+  DIRECTORY description launch worlds maps
   DESTINATION share/${PROJECT_NAME}
 )
 

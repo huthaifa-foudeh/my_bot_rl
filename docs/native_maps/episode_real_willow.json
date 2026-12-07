@@ -1,0 +1,25 @@
+{
+ "checkpoint": "phase7_passed_50pct.pt",
+ "episodes": [
+  {
+   "episode": 1,
+   "source": "real",
+   "phase": 7,
+   "steps": 80,
+   "reason": "running",
+   "success": false,
+   "start_goal_dist_m": 4.44,
+   "final_dist_m": 3.48,
+   "min_dist_m": 1.07,
+   "return": -15.86,
+   "max_tilt_deg": 0.1,
+   "min_lidar_m": 0.17,
+   "reset_s": 1.54,
+   "sim_s": 24.2,
+   "wall_s": 9.4,
+   "rtf": 2.58,
+   "graph_path_m": 6.87,
+   "max_steps": 360
+  }
+ ]
+}
