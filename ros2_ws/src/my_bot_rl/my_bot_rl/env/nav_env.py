@@ -36,10 +36,10 @@ from .reward import (
     compute_step_reward,
     quat_to_rpy,
 )
+from ..terrain.map_source import generate_terrain_episode   # MY_BOT_RL_MAP_SOURCE=perlin|boxmaze|real|mix
 from ..terrain.perlin import (
     MAX_CURRICULUM_PHASE,
     START_POSITIONS,
-    generate_perlin_terrain_episode,
     phase_max_steps,
 )
 
@@ -335,15 +335,17 @@ class GazeboPerlinNavEnv(Node):
             self._publish_cmd_vel(0.0, 0.0)
             self._spin_for_sim_dt(0.03, max_wall_sec=0.3)
 
-        # 2. Remove old terrain model
-        if self.episode_id > 0:
-            run_gz_service(
-                f"/world/{WORLD_NAME}/remove",
-                "gz.msgs.Entity",
-                "gz.msgs.Boolean",
-                f'name: "{COURSE_MODEL_NAME}" type: MODEL',
-            )
-            self._spin_for_sim_dt(0.06, max_wall_sec=0.3)
+        # 2. Remove old terrain model. Also on this process's first episode: a previous process (a restarted
+        #    collector, a test script) may have left its course in the still-running Gazebo, and gz refuses to
+        #    create a model whose name already exists, so the robot would silently drive in the stale course.
+        #    Removing a model that does not exist only logs a harmless "not found" in gz.
+        run_gz_service(
+            f"/world/{WORLD_NAME}/remove",
+            "gz.msgs.Entity",
+            "gz.msgs.Boolean",
+            f'name: "{COURSE_MODEL_NAME}" type: MODEL',
+        )
+        self._spin_for_sim_dt(0.06, max_wall_sec=0.3)
 
         # 3. Use background-prefetched 3D Perlin terrain mesh if ready for this phase (0s meshgen wait!)
         self.episode_id += 1
@@ -361,7 +363,7 @@ class GazeboPerlinNavEnv(Node):
         self._prefetch_future = None
         self._prefetch_key = None
         if meta is None:
-            meta = generate_perlin_terrain_episode(
+            meta = generate_terrain_episode(
                 episode_id=self.episode_id,
                 max_height=max_terrain_height,
                 seed=seed,
@@ -369,6 +371,22 @@ class GazeboPerlinNavEnv(Node):
                 pool_size=self.pool_size,
                 phase=phase,
             )
+        # 4. Teleport the robot to the new start BEFORE the new course exists: its old position may lie inside a
+        #    wall of the new map, and the physics would fling it out (episode-start rollovers, robot in walls).
+        sx, sy, syaw = meta["start_x"], meta["start_y"], meta["start_yaw"]
+        qz = math.sin(0.5 * syaw)
+        qw = math.cos(0.5 * syaw)
+        req = (
+            f'name: "{ROBOT_NAME}" '
+            f'position {{ x: {sx:.4f} y: {sy:.4f} z: {START_Z} }} '
+            f'orientation {{ x: 0.0 y: 0.0 z: {qz:.6f} w: {qw:.6f} }}'
+        )
+        run_gz_service(
+            f"/world/{WORLD_NAME}/set_pose",
+            "gz.msgs.Pose",
+            "gz.msgs.Boolean",
+            req,
+        )
         run_gz_service(
             f"/world/{WORLD_NAME}/create",
             "gz.msgs.EntityFactory",
@@ -381,7 +399,7 @@ class GazeboPerlinNavEnv(Node):
             next_ep = self.episode_id + 1
             self._prefetch_key = (next_ep, int(phase))
             self._prefetch_future = self._prefetch_pool.submit(
-                generate_perlin_terrain_episode,
+                generate_terrain_episode,
                 episode_id=next_ep,
                 max_height=max_terrain_height,
                 seed=None,
@@ -390,8 +408,7 @@ class GazeboPerlinNavEnv(Node):
                 phase=int(phase),
             )
 
-        # 4. Teleport green Goal marker to randomized (goal_x, goal_y) and robot to randomized (start_x, start_y)
-        sx, sy, syaw = meta["start_x"], meta["start_y"], meta["start_yaw"]
+        # 5. Teleport green Goal marker to randomized (goal_x, goal_y) (the robot is already at its start)
         self.goal_x = float(meta.get("goal_x", GOAL_X))
         self.goal_y = float(meta.get("goal_y", GOAL_Y))
         self.current_start_idx = meta["start_idx"]
@@ -407,19 +424,6 @@ class GazeboPerlinNavEnv(Node):
             f'name: "point_b_marker" position {{ x: {self.goal_x:.4f} y: {self.goal_y:.4f} z: 0.003 }}',
         )
 
-        qz = math.sin(0.5 * syaw)
-        qw = math.cos(0.5 * syaw)
-        req = (
-            f'name: "{ROBOT_NAME}" '
-            f'position {{ x: {sx:.4f} y: {sy:.4f} z: {START_Z} }} '
-            f'orientation {{ x: 0.0 y: 0.0 z: {qz:.6f} w: {qw:.6f} }}'
-        )
-        run_gz_service(
-            f"/world/{WORLD_NAME}/set_pose",
-            "gz.msgs.Pose",
-            "gz.msgs.Boolean",
-            req,
-        )
         self._publish_cmd_vel(0.0, 0.0)
         self._spin_for_sim_dt(0.18, max_wall_sec=1.0)
 
@@ -427,6 +431,15 @@ class GazeboPerlinNavEnv(Node):
         t_w = time.time()
         while rclpy.ok() and (self.scan_seq <= s0 or self.depth_seq <= d0) and (time.time() - t_w < 2.0):
             rclpy.spin_once(self, timeout_sec=0.01)
+        # The pose topic can lag behind the teleport (one callback per spin_once, /clock floods the executor):
+        # wait for a pose at the new start, or the first step's progress/tilt rewards use the previous episode's pose.
+        t_w = time.time()
+        while rclpy.ok() and math.hypot(self.robot_x - sx, self.robot_y - sy) > 0.35 and (time.time() - t_w < 3.0):
+            rclpy.spin_once(self, timeout_sec=0.01)
+        if math.hypot(self.robot_x - sx, self.robot_y - sy) > 0.35:
+            self.get_logger().warn(
+                f"robot pose ({self.robot_x:+.2f},{self.robot_y:+.2f}) is not at the start ({sx:+.2f},{sy:+.2f}) "
+                "after the teleport")
 
         self.step_idx = 0
         self.active_max_steps = phase_max_steps(phase, path_m=self.current_graph_path_m)
@@ -446,7 +459,8 @@ class GazeboPerlinNavEnv(Node):
         self.prev_geo_dist = self._get_geo_dist(self.robot_x, self.robot_y)
         self.prev_cos_tilt = self._get_cos_tilt()
         aw, ah = meta.get("arena_dims", (20.0, 12.0) if int(phase) <= 2 else (14.0, 14.0))
-        map_kind = "v1 Perlin Arch" if int(phase) <= 2 else "v2 Organic Maze"
+        map_kind = meta.get("map_kind") or ("v1 Perlin Arch" if int(phase) <= 2 else "v2 Organic Maze")
+        geom = (f"boxes={meta['num_boxes']}" if meta.get("num_boxes") else f"tris={meta.get('num_triangles', 0)}")
         if os.environ.get("GZ_WORKER_ID", "0") == "0":
             try:
                 topo_payload = {
@@ -477,7 +491,7 @@ class GazeboPerlinNavEnv(Node):
             f"Start ({sx:+.1f},{sy:+.1f}) -> Goal ({self.goal_x:+.1f},{self.goal_y:+.1f}) | "
             f"d={self.current_direct_dist_m:.1f}m path={self.current_graph_path_m:.1f}m "
             f"max_steps={self.active_max_steps} DE_nodes={self.current_num_dead_ends}] "
-            f"Spawned {aw:.0f}x{ah:.0f}m {map_kind} (tris={meta['num_triangles']}, max_z={meta['max_elevation_m']:.2f}m)"
+            f"Spawned {aw:.0f}x{ah:.0f}m {map_kind} ({geom}, max_z={meta['max_elevation_m']:.2f}m)"
         )
         return self._get_obs()
 

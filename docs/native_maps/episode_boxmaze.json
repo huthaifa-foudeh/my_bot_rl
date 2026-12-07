@@ -1,0 +1,45 @@
+{
+ "checkpoint": "phase7_passed_50pct.pt",
+ "episodes": [
+  {
+   "episode": 1,
+   "source": "boxmaze",
+   "phase": 7,
+   "steps": 80,
+   "reason": "running",
+   "success": false,
+   "start_goal_dist_m": 3.16,
+   "final_dist_m": 3.86,
+   "min_dist_m": 2.68,
+   "return": -2.98,
+   "max_tilt_deg": 0.0,
+   "min_lidar_m": 0.4,
+   "reset_s": 1.56,
+   "sim_s": 29.5,
+   "wall_s": 5.0,
+   "rtf": 5.88,
+   "graph_path_m": 13.93,
+   "max_steps": 475
+  },
+  {
+   "episode": 2,
+   "source": "boxmaze",
+   "phase": 7,
+   "steps": 80,
+   "reason": "running",
+   "success": false,
+   "start_goal_dist_m": 6.46,
+   "final_dist_m": 1.0,
+   "min_dist_m": 1.0,
+   "return": 2.21,
+   "max_tilt_deg": 0.3,
+   "min_lidar_m": 0.16,
+   "reset_s": 1.35,
+   "sim_s": 24.0,
+   "wall_s": 4.2,
+   "rtf": 5.77,
+   "graph_path_m": 13.78,
+   "max_steps": 472
+  }
+ ]
+}

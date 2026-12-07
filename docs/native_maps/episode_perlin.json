@@ -1,0 +1,25 @@
+{
+ "checkpoint": "phase7_passed_50pct.pt",
+ "episodes": [
+  {
+   "episode": 1,
+   "source": "perlin",
+   "phase": 7,
+   "steps": 80,
+   "reason": "running",
+   "success": false,
+   "start_goal_dist_m": 11.38,
+   "final_dist_m": 10.66,
+   "min_dist_m": 10.37,
+   "return": -4.42,
+   "max_tilt_deg": 21.0,
+   "min_lidar_m": 0.45,
+   "reset_s": 2.68,
+   "sim_s": 24.5,
+   "wall_s": 10.0,
+   "rtf": 2.45,
+   "graph_path_m": 22.97,
+   "max_steps": 600
+  }
+ ]
+}
