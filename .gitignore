@@ -11,13 +11,16 @@ log/
 /env_rl/
 environment/env.local.sh
 
-# Model weights & replay buffer (too large for git — see docs/CHECKPOINTS.md)
-*.pt
+# Model weights: the chosen checkpoints are in git (~96 MB each, under GitHub's 100 MB file limit), and so are the
+# phone weights (tools/phone/*.npz). Training output (replay buffer ~1 GB, recent ring, other checkpoints) stays
+# out: add a checkpoint on purpose with a "!" line below.
 *.pth
 *.npy
-*.npz
 ros2_ws/src/my_bot_rl/checkpoints/**
 !ros2_ws/src/my_bot_rl/checkpoints/README.md
+!ros2_ws/src/my_bot_rl/checkpoints/best_actor.pt
+!ros2_ws/src/my_bot_rl/checkpoints/phase7_passed_50pct.pt
+!ros2_ws/src/my_bot_rl/checkpoints/native_phase4_passed_50pct.pt
 
 # Python
 __pycache__/

@@ -1,0 +1,116 @@
+[
+ {
+  "video": "muharraq_alleys_p5_145150.mp4",
+  "map": "muharraq_alleys",
+  "phase": 5,
+  "steps": 229,
+  "reason": "goal_reached",
+  "success": true,
+  "start_goal_dist_m": 9.49,
+  "path_m": 10.24,
+  "final_dist_m": 0.48,
+  "sim_s": 69.1,
+  "wall_s": 94.2,
+  "camera_frames": [
+   691,
+   691
+  ],
+  "video_s": 37.1,
+  "checkpoint": "best_actor.pt"
+ },
+ {
+  "video": "box_maze_p5_145445.mp4",
+  "map": "box maze",
+  "phase": 5,
+  "steps": 103,
+  "reason": "timeout",
+  "success": false,
+  "start_goal_dist_m": 8.32,
+  "path_m": 11.53,
+  "final_dist_m": 9.25,
+  "sim_s": 31.2,
+  "wall_s": 52.5,
+  "camera_frames": [
+   312,
+   311
+  ],
+  "video_s": 18.1,
+  "checkpoint": "best_actor.pt"
+ },
+ {
+  "video": "box_maze_p5_145536.mp4",
+  "map": "box maze",
+  "phase": 5,
+  "steps": 111,
+  "reason": "timeout",
+  "success": false,
+  "start_goal_dist_m": 7.54,
+  "path_m": 13.73,
+  "final_dist_m": 6.69,
+  "sim_s": 33.5,
+  "wall_s": 46.5,
+  "camera_frames": [
+   335,
+   334
+  ],
+  "video_s": 19.3,
+  "checkpoint": "best_actor.pt"
+ },
+ {
+  "video": "willow_garage_b_p5_145823.mp4",
+  "map": "willow_garage_b",
+  "phase": 5,
+  "steps": 87,
+  "reason": "timeout",
+  "success": false,
+  "start_goal_dist_m": 11.06,
+  "path_m": 36.41,
+  "final_dist_m": 10.99,
+  "sim_s": 26.4,
+  "wall_s": 55.9,
+  "camera_frames": [
+   265,
+   264
+  ],
+  "video_s": 15.8,
+  "checkpoint": "best_actor.pt"
+ },
+ {
+  "video": "hampton_court_maze_p5_150013.mp4",
+  "map": "hampton_court_maze",
+  "phase": 5,
+  "steps": 165,
+  "reason": "goal_reached",
+  "success": true,
+  "start_goal_dist_m": 16.21,
+  "path_m": 19.17,
+  "final_dist_m": 0.48,
+  "sim_s": 50.0,
+  "wall_s": 64.4,
+  "camera_frames": [
+   500,
+   499
+  ],
+  "video_s": 27.6,
+  "checkpoint": "best_actor.pt"
+ },
+ {
+  "video": "college_courtyard_p5_150142.mp4",
+  "map": "college_courtyard",
+  "phase": 5,
+  "steps": 101,
+  "reason": "timeout",
+  "success": false,
+  "start_goal_dist_m": 8.49,
+  "path_m": 8.49,
+  "final_dist_m": 8.46,
+  "sim_s": 31.1,
+  "wall_s": 45.6,
+  "camera_frames": [
+   310,
+   310
+  ],
+  "video_s": 18.1,
+  "checkpoint": "best_actor.pt"
+ }
+]
