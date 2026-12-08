@@ -19,8 +19,9 @@ Conversion: crop a size x size m square around a centre given in map metres (sna
 resample to 0.10 m (a cell is wall if any pixel in it is wall or unknown), fill gaps narrower than 0.4 m between
 walls (--close; the robot needs 0.48 m, so no route is lost and clutter becomes fewer boxes), drop wall specks
 smaller than --min-blob cells (scan noise) unless they touch the crop edge, close floor pockets smaller than
---min-hole cells, then merge the wall cells into as few axis-aligned boxes as possible (greedy rectangles, the
-better of the two scan directions), 2.0 m high.
+--min-hole cells, optionally snap the walls to a coarser grid where no robot floor is lost (--wall-cell 0.2:
+about half the boxes, faster physics), then merge the wall cells into as few axis-aligned boxes as possible
+(greedy rectangles, the better of the two scan directions), 2.0 m high.
 Output: ros2_ws/src/my_bot_rl/maps/real/<name>.json + <name>.png (same format as convert_osm.py).
 """
 
@@ -48,7 +49,7 @@ PRESETS = {
     # bitmap (54.0 x 58.7 m = 540 x 587 px, see willow-erratic.world). Black = wall, white = floor, grey = unknown.
     "willow_garage": dict(
         image="stage_ros_willow/willow-full.pgm", res=0.10, origin=[0.0, 0.0, 0.0], negate=0,
-        occupied_thresh=0.65, free_thresh=0.10, size=20.0, auto=2,
+        occupied_thresh=0.65, free_thresh=0.10, size=20.0, auto=2, wall_cell=0.2,
         title="Willow Garage office building (Menlo Park, CA), indoor",
         license="BSD (ros-simulation/stage_ros)",
         attribution="Willow Garage office map from ros-simulation/stage_ros (BSD)",
@@ -158,6 +159,49 @@ def merge_best(occ, xs, ys):
     return a if len(a) <= len(b) else b
 
 
+def coarse_walls(occ, xs, ys, factor, res=bw.DEFAULT_RES_M, min_lost_m2=0.4):
+    """Snap walls to a grid `factor` times coarser where that loses no robot floor: the jagged edges of a laser map
+    then merge into far fewer boxes, which makes the physics faster (Willow: ~870 -> ~400 boxes at 0.2 m).
+    A coarse cell is wall when at least half of its fine cells are (a 1-cell-thick straight wall survives; "any"
+    would grow every wall and close doors). Where snapping would cut off floor the robot could reach before (a
+    narrow door or corridor), the original fine walls are kept around it. Returns the boxes and the fine grid that
+    matches them exactly, so the roadmap, node clearance and geodesic distances use the walls the robot meets."""
+    if factor <= 1:
+        return merge_best(occ, xs, ys), occ
+    nx, ny = occ.shape
+    px, py = (-nx) % factor, (-ny) % factor
+    padded = np.pad(occ, ((0, px), (0, py)), mode="edge")
+    count = padded.reshape(padded.shape[0] // factor, factor, padded.shape[1] // factor, factor).sum(axis=(1, 3))
+    c = count >= max(1, (factor * factor + 1) // 2)
+    c[0, :] |= count[0, :] > 0                       # keep the crop edge closed
+    c[-1, :] |= count[-1, :] > 0
+    c[:, 0] |= count[:, 0] > 0
+    c[:, -1] |= count[:, -1] > 0
+    snapped = np.repeat(np.repeat(c, factor, axis=0), factor, axis=1)[:nx, :ny]
+
+    reach0 = bw.largest_component(bw.eroded_free(occ, res))
+    keep_fine = np.zeros_like(occ)
+    grow = int(math.ceil((bw.ROBOT_RADIUS_M + 0.3) / res))
+    disk = np.add.outer(np.arange(-grow, grow + 1) ** 2, np.arange(-grow, grow + 1) ** 2) <= grow * grow
+    mixed = snapped
+    for _ in range(6):
+        lost = reach0 & ~bw.largest_component(bw.eroded_free(mixed, res))
+        lab, n = ndimage.label(lost, structure=np.ones((3, 3), int))
+        if n == 0:
+            break
+        sizes = np.bincount(lab.ravel())
+        sizes[0] = 0
+        lost = (sizes >= int(min_lost_m2 / (res * res)))[lab]    # a room or corridor, not a sliver along a wall
+        if not lost.any():
+            break
+        keep_fine |= ndimage.binary_dilation(lost, structure=disk)
+        # widen to whole coarse cells so the snapped part stays aligned to the coarse grid
+        kc = np.pad(keep_fine, ((0, px), (0, py))).reshape(c.shape[0], factor, c.shape[1], factor).any(axis=(1, 3))
+        keep_fine = np.repeat(np.repeat(kc, factor, axis=0), factor, axis=1)[:nx, :ny]
+        mixed = np.where(keep_fine, occ, snapped)
+    return merge_best(mixed, xs, ys), mixed
+
+
 # ------------------------------------------------------------------------------------------------ crop search
 def crop_score(occ, res):
     """Cheap 'interesting indoor crop' score: connected robot floor (not too open, not too closed), lots of it near
@@ -198,7 +242,7 @@ def auto_centres(solid, res_img, origin, size, n, step=2.0):
 
 # ------------------------------------------------------------------------------------------------ convert
 def convert(name, title, image, res_img, origin, negate, occ_t, free_t, cx, cy, size, license_, attribution,
-            url="", min_blob=6, min_hole=30, close_m=0.2, solid=None, img_stats=None):
+            url="", min_blob=6, min_hole=30, close_m=0.2, solid=None, img_stats=None, wall_cell=0.1):
     if solid is None:
         solid, img_stats = load_solid(image, negate, occ_t, free_t)
     # snap the centre so that output cells line up with image pixels
@@ -206,7 +250,7 @@ def convert(name, title, image, res_img, origin, negate, occ_t, free_t, cx, cy, 
     cy = origin[1] + round((cy - origin[1]) / res_img) * res_img
     occ, xs, ys = crop_resample(solid, res_img, origin, cx, cy, size)
     occ = clean(occ, min_blob, min_hole, close_m)
-    prims = merge_best(occ, xs, ys)
+    prims, occ = coarse_walls(occ, xs, ys, max(1, int(round(wall_cell / bw.DEFAULT_RES_M))))
     with open(image, "rb") as f:
         sha = hashlib.sha256(f.read()).hexdigest()[:16]
     source = (f"occupancy-grid image {os.path.basename(image)} (sha256 {sha}..., {res_img:g} m/px)"
@@ -244,6 +288,9 @@ def main():
     ap.add_argument("--min-hole", type=int, default=30, help="close floor pockets smaller than this many cells")
     ap.add_argument("--close", type=float, default=0.2,
                     help="fill gaps narrower than 2x this (m) between walls; the robot needs 0.48 m (0 = off)")
+    ap.add_argument("--wall-cell", type=float, default=None,
+                    help="snap walls to this grid (m) where no robot floor is lost; 0.2 about halves the boxes "
+                         "of a jagged laser map (faster physics). Default: the preset's value, else 0.1 (off)")
     a = ap.parse_args()
 
     p = dict(PRESETS.get(a.preset, {}))
@@ -281,7 +328,8 @@ def main():
     common = dict(title=p.get("title") or name, image=p["image"], res_img=float(p["res"]), origin=origin, negate=negate,
                   occ_t=occ_t, free_t=free_t, size=size, license_=p.get("license") or "see source",
                   attribution=p.get("attribution") or os.path.basename(p["image"]), url=p.get("url", ""),
-                  min_blob=a.min_blob, min_hole=a.min_hole, close_m=a.close, solid=solid, img_stats=stats)
+                  min_blob=a.min_blob, min_hole=a.min_hole, close_m=a.close, solid=solid, img_stats=stats,
+                  wall_cell=float(a.wall_cell if a.wall_cell is not None else p.get("wall_cell", 0.1)))
     if a.center:
         convert(name, cx=a.center[0], cy=a.center[1], **common)
         return
