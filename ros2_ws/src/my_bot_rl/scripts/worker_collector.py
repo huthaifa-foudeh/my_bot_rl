@@ -115,8 +115,15 @@ def main():
     last_ckpt_mtime = 0.0
     env.get_logger().info(f"[Worker w{args.worker_id}] 96-Token Pre-LN Memory Actor device={device} (threads=1)")
 
-    noise_table = [0.06, 0.12, 0.18, 0.24]
-    worker_noise = noise_table[(args.worker_id - 1) % len(noise_table)]
+    # Exploration noise per worker. The old table started at 0.06, so with 2 workers (w0 = learner, w1 = this) all
+    # collected data came from an almost noise-free copy of the policy: MY_BOT_RL_WORKER_NOISE overrides.
+    noise_table = [0.14, 0.20, 0.26, 0.32]
+    worker_noise = float(os.environ.get("MY_BOT_RL_WORKER_NOISE", noise_table[(args.worker_id - 1) % len(noise_table)]))
+    # Stuck rescue (phases >= 3, student episodes): after RESCUE_AFTER stalled steps in a row, the SLAM+A* teacher
+    # drives for RESCUE_STEPS steps, so the buffer gets the escape the policy cannot find on its own (wall-pinned
+    # freezes were the main failure at phase 5). MY_BOT_RL_RESCUE=0 turns it off.
+    rescue_on = os.environ.get("MY_BOT_RL_RESCUE", "1") != "0"
+    RESCUE_AFTER, RESCUE_STEPS = 6, 12
     zero_teacher = np.zeros(20, dtype=np.float32)
 
     try:
@@ -178,6 +185,8 @@ def main():
                 dones,
             ) = ([], [], [], [], [], [], [], [], [], [], [], [], [], [], [], [])
 
+            use_rescue = rescue_on and ep_mode == "student" and phase >= 3
+            stall_run, rescue_left, n_rescues = 0, 0, 0
             for step in range(1, env.active_max_steps + 1):
                 with torch.no_grad():
                     mem_in_np = mem_curr.squeeze(0).cpu().numpy().astype(np.float16)
@@ -193,10 +202,21 @@ def main():
                     mem_curr = mem_out.float().detach()
                     mem_out_np = mem_curr.squeeze(0).cpu().numpy().astype(np.float16)
 
-                if ep_mode == "v2_demo":
-                    u_v2 = v2_teacher.compute_trajectory_20d(
+                # the teacher maps from LiDAR every step, so it must see the whole episode to rescue well
+                u_v2 = (
+                    v2_teacher.compute_trajectory_20d(
                         obs[1], obs[2], robot_x=env.robot_x, robot_y=env.robot_y, robot_yaw=env.robot_yaw
                     )
+                    if (ep_mode == "v2_demo" or use_rescue)
+                    else None
+                )
+                if use_rescue and rescue_left > 0:
+                    rescue_left -= 1
+                    u_teacher_label = zero_teacher
+                    eps = np.random.normal(0.0, 0.03, size=6).astype(np.float32)
+                    eps[1::2] *= 0.62
+                    a_exec = np.clip(u_v2[:6] + eps, -0.98, 0.98)
+                elif ep_mode == "v2_demo":
                     # Store zero_teacher so masked DAgger skips bimodal K-turns while Critic learns from +12 wins!
                     u_teacher_label = zero_teacher
                     eps = np.random.normal(0.0, 0.03, size=6).astype(np.float32)
@@ -223,6 +243,11 @@ def main():
                 a_exec[1::2] = np.clip(a_exec[1::2], -0.62, 0.62)
 
                 next_obs, reward_vec, done, info = env.step(a_exec)
+                if use_rescue:
+                    stall_run = stall_run + 1 if info.get("is_stalled") else 0
+                    if rescue_left == 0 and stall_run >= RESCUE_AFTER:
+                        rescue_left, stall_run = RESCUE_STEPS, 0
+                        n_rescues += 1
 
                 depths.append(obs[0])
                 lidars.append(obs[1].astype(np.float16))
@@ -270,6 +295,7 @@ def main():
             env.get_logger().info(
                 f"[Worker w{args.worker_id} Ep #{g_ep} | P{phase} | {ep_mode:8s}] "
                 f"steps={step:3d} reason={info['reason']:12s} dist={info['goal_dist']:.2f}m"
+                + (f" rescues={n_rescues}" if use_rescue else "")
             )
 
     except KeyboardInterrupt:

@@ -231,19 +231,26 @@ def main():
     rclpy.init()
     env = GazeboPerlinNavEnv(max_steps_per_ep=args.max_steps, pool_size=0)
     wall_reflex = WallEscapeReflexTeacher(reverse_macro_steps=2)
+    # The critic used to be frozen (it was trained on Perlin terrain only). On box mazes and real maps its values are
+    # off, and the actor plateaued at ~38% in phase 5, so the critic now trains by default and is calibrated on the
+    # replay buffer after a resume (MY_BOT_RL_CRITIC_CALIB updates) before the actor follows it.
+    train_critic = os.environ.get("MY_BOT_RL_TRAIN_CRITIC", "1") != "0"
+    lr_actor = float(os.environ.get("MY_BOT_RL_LR_ACTOR", "4e-5"))
+    lr_critic = float(os.environ.get("MY_BOT_RL_LR_CRITIC", "1e-4"))
+    critic_calib_updates = int(os.environ.get("MY_BOT_RL_CRITIC_CALIB", "2000"))
     agent = TD3Agent(
         mlp_width=256,
         critic_width=256,
         shared_critic_backbone=True,
-        lr_actor=2.0e-5,
-        lr_critic=1.0e-4,
+        lr_actor=lr_actor,
+        lr_critic=lr_critic,
         mem_lr_mult=2.0,
         lambda_pred=0.02,
         lambda_smooth=0.04,
         lambda_sat=0.08,
         lambda_mem_aux=0.25,
         lambda_win_bc=0.25,
-        freeze_critic=True,
+        freeze_critic=not train_critic,
         freeze_actor=False,
         sat_thresh=1.8,
         lidar_dropout_prob=0.0,
@@ -527,6 +534,32 @@ def main():
                 f"in {time.time()-t_cw:.2f}s: L_Q={cw_m.get('critic_loss', 0.0):.4f} "
                 f"Q(G={cw_m.get('q_goal_mean', 0.0):+.2f}, T={cw_m.get('q_tilt_mean', 0.0):+.2f}, "
                 f"P={cw_m.get('q_prox_mean', 0.0):+.2f})"
+            )
+
+        # Resumed with a newly trainable critic: fit it to the current maps' replay data once, before the actor
+        # starts following its gradients (history["critic_calibrated"] keeps later resumes from repeating it).
+        if (
+            resumed_from_ckpt and train_critic and critic_calib_updates > 0
+            and not history.get("critic_calibrated") and replay.count_valid() >= 512
+        ):
+            bs_seq = min(args.seq_batch_size, replay.count_valid())
+            t_cc = time.time()
+            cc_m = {}
+            for i in range(critic_calib_updates):
+                cc_m = agent.update(batch=None, seq4=replay.sample_seq4(bs_seq), critic_only=True)
+                if (i + 1) % 500 == 0:
+                    env.get_logger().info(
+                        f"[Critic Calibration on resume] {i + 1}/{critic_calib_updates} L_Q={cc_m.get('critic_loss', 0.0):.4f}"
+                    )
+            running_metrics.update(cc_m)
+            torch.cuda.synchronize()
+            history["critic_calibrated"] = True
+            agent.save(ckpt_path)
+            env.get_logger().info(
+                f"[Critic Calibration on resume] {critic_calib_updates} critic-only updates on "
+                f"{replay.count_valid():,d} transitions in {time.time()-t_cc:.1f}s: L_Q={cc_m.get('critic_loss', 0.0):.4f} "
+                f"Q(G={cc_m.get('q_goal_mean', 0.0):+.2f}, T={cc_m.get('q_tilt_mean', 0.0):+.2f}, "
+                f"P={cc_m.get('q_prox_mean', 0.0):+.2f})"
             )
 
         # ==================== STAGE 2+: 8-PHASE CURRICULUM + ASYNC RTX 3070 TD3 LEARNER ====================

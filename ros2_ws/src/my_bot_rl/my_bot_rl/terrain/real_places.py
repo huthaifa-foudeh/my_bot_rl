@@ -126,6 +126,40 @@ def load_real_map(name_or_path: str) -> dict:
     return m
 
 
+def clearance_grid(m: dict) -> np.ndarray:
+    """Distance (m) from each cell centre to the nearest solid cell, cached on the loaded map."""
+    if "_clear" not in m:
+        from scipy.ndimage import distance_transform_edt
+        padded = np.pad(m["occ"], 1, constant_values=True)
+        m["_clear"] = (distance_transform_edt(~padded)[1:-1, 1:-1] * m["res"] - 0.5 * m["res"]).astype(np.float32)
+    return m["_clear"]
+
+
+def _turnable_start_yaw(m, sx, sy, syaw, route, rng):
+    """
+    The maze rules start 35-50% of phase 4+ episodes facing away from the goal. In a maze the start chamber leaves
+    room for the 3-point turn that needs, but real-map nodes only guarantee bw.NODE_CLEARANCE_M (0.32 m): the robot
+    (turning radius ~0.39 m) then faces a wall with no way to turn round. Where the start has less than
+    TURN_ROOM_M of clearance, face along the route instead (with some jitter), so every start can be driven out of.
+    """
+    TURN_ROOM_M = 0.60
+    if not route or len(route) < 2:
+        return syaw
+    clear = clearance_grid(m)[bw.cell_of(sx, sy, m["xs"], m["ys"])]
+    if clear >= TURN_ROOM_M:
+        return syaw
+    ahead = route[-1]
+    for p in route[1:]:                                  # first route point ~1 m away gives the way out
+        if math.hypot(p[0] - sx, p[1] - sy) >= 1.0:
+            ahead = p
+            break
+    route_yaw = math.atan2(ahead[1] - sy, ahead[0] - sx)
+    off = (syaw - route_yaw + math.pi) % (2.0 * math.pi) - math.pi
+    if abs(off) <= math.radians(60.0):
+        return syaw
+    return route_yaw + rng.uniform(-0.35, 0.35)
+
+
 def generate_real_place_episode(
     episode_id: int,
     out_dir: str = DEFAULT_OUT_DIR,
@@ -157,6 +191,7 @@ def generate_real_place_episode(
     (sx, sy), (gx, gy) = nodes[s_i], nodes[g_i]
     geo = bw.geodesic_grid(main, xs, ys, (gx, gy))
     route = bw.descend(geo, xs, ys, (sx, sy))
+    syaw = _turnable_start_yaw(m, sx, sy, syaw, route, rng)
     geo_start = float(geo[bw.cell_of(sx, sy, xs, ys)])
     g_path = _graph_shortest_path_len(adj, nodes, s_i, g_i)
     path_m = geo_start if math.isfinite(geo_start) else g_path
