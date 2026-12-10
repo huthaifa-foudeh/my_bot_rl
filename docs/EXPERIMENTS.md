@@ -160,10 +160,43 @@ with the first 135 phase-5 episodes of run A:
 - **The rescue is being used.** So far, 36 of worker w1's episodes needed at least one rescue. These examples are what
   should teach the critic that escaping a dead end is possible.
 
-> **To be completed at the end of run B:**
-> - final SR100 and the phase reached;
-> - success on the held-out maps (`willow_garage_b`, `college_courtyard`);
-> - a before/after video on the same map from the same start.
+### 4.1 Final results of run B
+
+Run B ended on its 8-hour limit on 2026-12-09 at 18:42, after 1,417 episodes.
+
+| Phase | Episodes | Success | Outcome |
+|---|---|---|---|
+| 5 | 519 | 225 (43%) | **promoted** at episode 1863 (SR100 = 50%) |
+| 6 | 192 | 85 (44%) | **promoted** at episode 2055 (SR100 = 50%) |
+| 7 | 706 | 231 (33%) | not promoted; SR100 = 43% over the last 100 episodes, rising |
+
+Run A spent 944 episodes in phase 5 without reaching 50%. Run B passed phase 5 in 519 episodes and phase 6 in 192.
+It had no collisions and no rollovers: every failure was a `timeout`.
+
+Success per map:
+
+| Map | Phase 5: run A | Phase 5: run B | Phase 6: run B | Phase 7: run B |
+|---|---|---|---|---|
+| Muharraq alleys | 69 / 90 (77%) | 49 / 73 (67%) | 26 / 30 (87%) | 62 / 88 (70%) |
+| Hampton Court maze | 57 / 91 (63%) | 46 / 73 (63%) | 12 / 20 (60%) | 50 / 103 (49%) |
+| Willow Garage A | 28 / 102 (27%) | 27 / 63 (43%) | 8 / 25 (32%) | 27 / 88 (31%) |
+| Box maze | 201 / 661 (30%) | 103 / 310 (33%) | 39 / 117 (33%) | 92 / 427 (22%) |
+
+What these results show:
+
+- **The indoor map improved the most.** Willow A rose from 27% to 43% in phase 5. Willow A is the map with the most
+  re-aimed starts (32%), which supports change 5.
+- **The box maze is still the bottleneck.** It held at about 33% in phases 5–6 and fell to 22% in phase 7, where
+  corridors are narrower and starts are random. Box mazes are 60% of the episodes, so they set the overall rate.
+- **Failures are still early stuck cutoffs.** In phase 7, 410 of 475 failures ended before the step limit (median
+  step 156). The changes reduced how often the robot gets pinned, but did not remove it.
+
+Checkpoints: `native_v2_phase5_passed_50pct.pt`, `native_v2_phase6_passed_50pct.pt` and `native_v2_phase7_final.pt`
+in `ros2_ws/src/my_bot_rl/checkpoints/`. `docs/videos/training_dashboard_1209_1323.mp4` is a 3-minute screen
+recording of the live training dashboard during phase 6.
+
+Not done yet: evaluation on the held-out maps (`willow_garage_b`, `college_courtyard`) and a before/after video
+from the same start.
 
 ## 5. Limitations
 
@@ -177,7 +210,8 @@ with the first 135 phase-5 episodes of run A:
 
 ## 6. Next steps
 
-1. Finish run B and complete section 4.
+1. Replace the simulated depth camera, which the real robot does not have, with stereo cameras. This work started on
+   the `stereo-mlp` branch: stereo depth network, circular 1D polar CNN and residual MLP in place of the transformer.
 2. Evaluate the best checkpoint on the two held-out maps, which the robot never trained on, and record videos.
 3. If the box maze stays near 30%, record videos of failed box-maze episodes specifically. Video is what revealed the
    problem last time.

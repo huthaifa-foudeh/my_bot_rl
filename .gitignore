@@ -21,6 +21,9 @@ ros2_ws/src/my_bot_rl/checkpoints/**
 !ros2_ws/src/my_bot_rl/checkpoints/best_actor.pt
 !ros2_ws/src/my_bot_rl/checkpoints/phase7_passed_50pct.pt
 !ros2_ws/src/my_bot_rl/checkpoints/native_phase4_passed_50pct.pt
+!ros2_ws/src/my_bot_rl/checkpoints/native_v2_phase5_passed_50pct.pt
+!ros2_ws/src/my_bot_rl/checkpoints/native_v2_phase6_passed_50pct.pt
+!ros2_ws/src/my_bot_rl/checkpoints/native_v2_phase7_final.pt
 
 # Python
 __pycache__/
