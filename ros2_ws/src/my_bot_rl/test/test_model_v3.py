@@ -4,7 +4,7 @@ import torch
 
 from my_bot_rl.model_v3 import ActorV3, TwinCriticV3, StereoDepthEstimator, depth_to_z_tilde_u8
 from my_bot_rl.model_v3.encoders import DynamicsEncoder, PolarEncoder, PolarInput, VisualEncoder
-from my_bot_rl.model_v3.stereo import FB, correlation_volume, depth_to_disparity
+from my_bot_rl.model_v3.stereo import FB, correlation_volume, correlation_volume_reference, depth_to_disparity
 
 
 def n_params(m):
@@ -12,7 +12,7 @@ def n_params(m):
 
 
 def test_parameter_counts_match_spec():
-    st = StereoDepthEstimator()
+    st = StereoDepthEstimator(variant="spec")
     assert n_params(st.features) == 92_672
     assert n_params(st.refine) == 3_329
     assert n_params(st) == 96_001
@@ -92,14 +92,52 @@ def test_stereo_correlation_finds_the_shift():
 
 
 def test_stereo_forward_is_differentiable_and_bounded():
+    for variant in ("fixed", "spec"):
+        st = StereoDepthEstimator(variant=variant)
+        il, ir = torch.rand(2, 1, 128, 128), torch.rand(2, 1, 128, 128)
+        out = st(il, ir)
+        assert out["z"].shape == (2, 1, 32, 32)
+        assert float(out["z"].min()) >= 0.10 - 1e-6 and float(out["z"].max()) <= 10.0 + 1e-6
+        (out["d_tilde"].mean() + out["d_hat"].mean()).backward()
+        assert st.features.conv1.weight.grad is not None and st.features.conv1.weight.grad.abs().sum() > 0
+        assert st.z_tilde_u8(il, ir).dtype == torch.uint8
+
+
+def test_fixed_stereo_variant():
+    """The review's variant: 123,345 params, linear last feature layer, residual refinement that starts at D_hat."""
     st = StereoDepthEstimator()
+    assert st.variant == "fixed" and n_params(st) == 123_345
     il, ir = torch.rand(2, 1, 128, 128), torch.rand(2, 1, 128, 128)
-    out = st(il, ir)
-    assert out["z"].shape == (2, 1, 32, 32)
-    assert float(out["z"].min()) >= 0.10 - 1e-6 and float(out["z"].max()) <= 10.0 + 1e-6
-    out["d_tilde"].mean().backward()
-    assert st.features.conv1.weight.grad is not None and st.features.conv1.weight.grad.abs().sum() > 0
-    assert st.z_tilde_u8(il, ir).dtype == torch.uint8
+    with torch.no_grad():
+        out = st(il, ir)
+        f = st.features(il)
+    assert torch.equal(out["d_tilde"], out["d_hat"])               # zero-initialised last refinement conv
+    assert float(f.min()) < 0.0                                    # no ReLU on the features that get normalised
+
+
+def test_review_weights_load():
+    """The weights trained for the review (synthetic Stage 0) load into the package's module key for key."""
+    import os
+
+    import pytest
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "..",
+                        "docs", "specification", "review_results", "model_fixed.pt")
+    if not os.path.exists(path):
+        pytest.skip("review weights not in this checkout")
+    st = StereoDepthEstimator()
+    st.load_stage0_state_dict(torch.load(path, map_location="cpu"))
+    assert float(st.tau) == 8.0
+    with torch.no_grad():
+        assert st(torch.rand(1, 1, 128, 128), torch.rand(1, 1, 128, 128))["z"].shape == (1, 1, 32, 32)
+
+
+def test_fast_correlation_matches_definition():
+    torch.manual_seed(1)
+    fl = torch.nn.functional.normalize(torch.randn(2, 128, 32, 32), dim=1)
+    fr = torch.nn.functional.normalize(torch.randn(2, 128, 32, 32), dim=1)
+    c_ref, v_ref = correlation_volume_reference(fl, fr)
+    c_new, v_new = correlation_volume(fl, fr)
+    assert torch.equal(v_ref, v_new) and float((c_ref - c_new).abs().max()) < 1e-5
 
 
 def test_depth_labels():

@@ -43,6 +43,11 @@
     <gazebo reference="depth_camera_frame">
         <mu1>0.15</mu1>
         <mu2>0.15</mu2>
+    </gazebo>
+
+    <!-- v3 sets enable_depth_camera:=false (the stereo pair replaces it); the body above stays, so the mass is the same -->
+    <xacro:if value="$(arg enable_depth_camera)">
+    <gazebo reference="depth_camera_frame">
         <sensor name="depth_camera" type="depth_camera">
             <pose>0 0 0 0 0 0</pose>
             <always_on>true</always_on>
@@ -64,6 +69,7 @@
             <gz_frame_id>depth_camera_link_optical</gz_frame_id>
         </sensor>
     </gazebo>
+    </xacro:if>
 
     <!-- Monitor-only overhead/chase depth camera (ZERO mass, ZERO collision, NOT fed to RL policy) -->
     <xacro:if value="$(arg enable_chase_cam)">

@@ -2,9 +2,16 @@
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="my_bot">
 
     <xacro:arg name="enable_chase_cam" default="false"/>
+    <!-- v2: the 128x128 depth camera feeds the policy. v3 turns it off and uses the stereo pair instead. -->
+    <xacro:arg name="enable_depth_camera" default="true"/>
+    <xacro:arg name="enable_stereo" default="false"/>
+    <xacro:arg name="enable_stereo_gt" default="false"/>
 
     <xacro:include filename="robot_core.xacro" />
     <xacro:include filename="lidar.xacro" />
     <xacro:include filename="depth_camera.xacro" />
+    <xacro:if value="$(arg enable_stereo)">
+        <xacro:include filename="stereo_camera.xacro" />
+    </xacro:if>
 
 </robot>

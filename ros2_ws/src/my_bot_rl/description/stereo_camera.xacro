@@ -1,0 +1,100 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+    <!-- v3 stereo pair (docs/specification, section 2.1): two rectified grayscale cameras, 128x128 L8, horizontal FOV
+         1.05 rad (f = 110.49 px), baseline 0.14 m, at (0.175, +-0.070, 0.075) on the chassis like the old depth camera.
+         Both render at the same rate, so each left frame has a right frame with the same stamp.
+         enable_stereo_gt adds a depth camera at exactly the left camera's pose and intrinsics: the Stage-0 labels and
+         the oracle input while the stereo network is not trained. -->
+
+    <xacro:property name="stereo_rate" value="6"/>
+    <xacro:property name="stereo_x" value="0.175"/>
+    <xacro:property name="stereo_z" value="0.075"/>
+    <xacro:property name="stereo_half_baseline" value="0.070"/>
+
+    <xacro:macro name="stereo_cam" params="side y">
+        <joint name="stereo_${side}_joint" type="fixed">
+            <parent link="chassis"/>
+            <child link="stereo_${side}_frame"/>
+            <origin xyz="${stereo_x} ${y} ${stereo_z}" rpy="0 0 0"/>
+        </joint>
+
+        <link name="stereo_${side}_frame">
+            <visual>
+                <geometry>
+                    <box size="0.015 0.025 0.025"/>
+                </geometry>
+                <material name="black"/>
+            </visual>
+            <xacro:inertial_box mass="0.01" x="0.015" y="0.025" z="0.025">
+                <origin xyz="0 0 0" rpy="0 0 0"/>
+            </xacro:inertial_box>
+        </link>
+
+        <joint name="stereo_${side}_optical_joint" type="fixed">
+            <parent link="stereo_${side}_frame"/>
+            <child link="stereo_${side}_optical"/>
+            <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+        </joint>
+
+        <link name="stereo_${side}_optical"></link>
+
+        <gazebo reference="stereo_${side}_joint">
+            <preserveFixedJoint>true</preserveFixedJoint>
+        </gazebo>
+        <gazebo reference="stereo_${side}_optical_joint">
+            <preserveFixedJoint>true</preserveFixedJoint>
+        </gazebo>
+
+        <gazebo reference="stereo_${side}_frame">
+            <sensor name="stereo_${side}" type="camera">
+                <pose>0 0 0 0 0 0</pose>
+                <always_on>true</always_on>
+                <visualize>false</visualize>
+                <update_rate>${stereo_rate}</update_rate>
+                <topic>stereo/${side}/image</topic>
+                <camera>
+                    <horizontal_fov>1.05</horizontal_fov>
+                    <image>
+                        <width>128</width>
+                        <height>128</height>
+                        <format>L8</format>
+                    </image>
+                    <clip>
+                        <near>0.1</near>
+                        <far>10.0</far>
+                    </clip>
+                </camera>
+                <gz_frame_id>stereo_${side}_optical</gz_frame_id>
+            </sensor>
+        </gazebo>
+    </xacro:macro>
+
+    <xacro:stereo_cam side="left" y="${stereo_half_baseline}"/>
+    <xacro:stereo_cam side="right" y="${-stereo_half_baseline}"/>
+
+    <xacro:if value="$(arg enable_stereo_gt)">
+        <gazebo reference="stereo_left_frame">
+            <sensor name="stereo_left_depth" type="depth_camera">
+                <pose>0 0 0 0 0 0</pose>
+                <always_on>true</always_on>
+                <visualize>false</visualize>
+                <update_rate>${stereo_rate}</update_rate>
+                <topic>stereo/left/depth</topic>
+                <camera>
+                    <horizontal_fov>1.05</horizontal_fov>
+                    <image>
+                        <width>128</width>
+                        <height>128</height>
+                        <format>R_FLOAT32</format>
+                    </image>
+                    <clip>
+                        <near>0.1</near>
+                        <far>10.0</far>
+                    </clip>
+                </camera>
+                <gz_frame_id>stereo_left_optical</gz_frame_id>
+            </sensor>
+        </gazebo>
+    </xacro:if>
+</robot>
