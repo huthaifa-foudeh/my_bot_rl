@@ -6,7 +6,9 @@
 # Gazebo and restart it, and the learner resumes from $MY_BOT_RL_CKPT_DIR_V3 (default: checkpoints/v3).
 # Env options: NUM_WORKERS (default 3), W0_EPISODES (25 per cycle), WORKER_EPISODES (5 per cycle),
 # MONITOR=0 (no live monitor window), GUI=true (Gazebo window for w0), CHASE_CAM=false (no chase camera on w0),
-# W0_CYCLE_TIMEOUT / WORKER_CYCLE_TIMEOUT (seconds per cycle before it is restarted, default 10800 / 2400).
+# W0_CYCLE_TIMEOUT / WORKER_CYCLE_TIMEOUT (seconds per cycle before it is restarted, default 10800 / 2400),
+# MONITOR_DISPLAY (X display of the monitor window, default $DISPLAY; e.g. :99 for an Xvfb screen viewed through
+# noVNC when WSLg cannot open windows).
 # Needs the trained stereo network at checkpoints/v3/stereo_v3.pt (or MY_BOT_RL_STEREO_CKPT).
 set -eo pipefail
 if [ -z "${MY_BOT_RL_ROOT:-}" ]; then
@@ -108,6 +110,7 @@ if [ "${MONITOR:-1}" != "0" ]; then
     (
         export ROS_DOMAIN_ID=80 MY_BOT_RL_STATUS_PATH=/tmp/training_status_v3.json
         export MY_BOT_RL_MONITOR_DEPTH_TOPIC=/rl/z_tilde
+        if [ -n "${MONITOR_DISPLAY:-}" ]; then export DISPLAY="$MONITOR_DISPLAY"; unset XAUTHORITY; fi
         exec python3 "$MY_BOT_RL_ROOT/ros2_ws/install/my_bot_rl/lib/my_bot_rl/live_monitor.py"
     ) >>"$LOG_DIR/live_monitor.log" 2>&1 &
     PIDS+=("$!")

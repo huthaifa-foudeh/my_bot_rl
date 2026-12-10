@@ -5,7 +5,8 @@ docs/specification/REVIEW.md (section 6, items 4-7):
   * ground truth is sanitised before pooling (non-finite depth -> 10 m / 0.1 m) and every mask is applied by indexing;
   * the "fixed" StereoDepthEstimator variant (linear features, spatial residual refinement) is the default;
   * gradients are clipped at a norm of 100 (above every normal batch in the review's runs, below the ReLU spike);
-  * the gate reports the spec's four metrics and the per-band depth MAE that replaces gate (a).
+  * the gate is the review's: the spec's (b), (c), (d) and the per-band depth MAE that replaces gate (a); the spec's
+    (a) is still reported, under "spec_gate_a", for comparison.
 
 Loss, augmentations and schedule are the spec's (section 3.2): Huber on D_tilde, 0.4 * Huber on D_hat where x >= d,
 0.25 * L1 on exp(-0.5 Z), 0.1 * L1 on the disparity gradients; AdamW 1e-3 -> 1e-5 cosine, weight decay 1e-4, batch 64,
@@ -132,12 +133,19 @@ def evaluate(model: StereoDepthEstimator, il, ir, z32, bs: int = 250) -> dict:
 
 
 def gate(res: dict, latency_ms: float) -> dict:
-    g = {"a_fgMAE<=4.5cm": res["fgMAE_m"] <= 0.045, "b_EPE<=0.35px": res["EPE_px"] <= 0.35,
-         "b_outliers3px<=4%": res["outlier_gt3px"] <= 0.04, "c_expZ_MAE<=0.025": res["expZ_MAE"] <= 0.025,
-         "d_latency<=2.5ms": latency_ms <= 2.5}
+    """The review's gate (REVIEW.md 3.2 and fix 7): the spec's (b), (c) and (d), with the per-band depth MAE in place
+    of the spec's (a). Gate (a), fgMAE <= 4.5 cm over all of 0-2 m, contradicts (b) at the far end (depth error grows
+    with Z^2), so it is reported by spec_gate_a() for comparison but does not decide the pass."""
+    g = {"b_EPE<=0.35px": res["EPE_px"] <= 0.35, "b_outliers3px<=4%": res["outlier_gt3px"] <= 0.04,
+         "c_expZ_MAE<=0.025": res["expZ_MAE"] <= 0.025, "d_latency<=2.5ms": latency_ms <= 2.5}
     for (lo, hi), lim in BAND_GATE_M.items():
         g[f"band_MAE[{lo},{hi})<={100 * lim:.0f}cm"] = res[f"MAE_m[{lo},{hi})"] <= lim
     return g
+
+
+def spec_gate_a(res: dict) -> dict:
+    """The specification's original gate (a), for information."""
+    return {"a_fgMAE<=4.5cm": bool(res["fgMAE_m"] <= 0.045), "fgMAE_m": float(res["fgMAE_m"])}
 
 
 @torch.no_grad()
@@ -232,7 +240,7 @@ def train(data_dir: str, out_path: str, epochs: int = 40, bs: int = 64, init: st
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     torch.save(model.state_dict(), out_path)
     report = {"variant": variant, "data": data_dir, "init": init, "test": res, "latency_ms": lat, "gate": g,
-              "passed": all(g.values()), "history": hist}
+              "passed": all(g.values()), "spec_gate_a": spec_gate_a(res), "history": hist}
     with open(os.path.splitext(out_path)[0] + "_report.json", "w") as fh:
         json.dump(report, fh, indent=1)
     log(f"TEST {json.dumps(res)}")

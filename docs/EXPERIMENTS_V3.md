@@ -50,7 +50,7 @@ minute per server), with no rejected views and no time-outs. Each server is rest
 Gazebo's memory grows with every new mesh. The split by course gave 38,473 training, 6,806 validation and 4,766 test
 pairs.
 
-Result of Stage 0: *pending (section 5).*
+Result of Stage 0: section 5.1.
 
 ## 3. Changes to the specification, and why
 
@@ -129,7 +129,53 @@ network takes 11–45 ms per frame on one CPU thread.
 
 ## 5. Results
 
-*Pending: the Stage-0 gate of the stereo network on the Gazebo test courses, and the v3 reinforcement-learning run.*
+### 5.1 Stage 0: the stereo network on the Gazebo test courses
+
+The "fixed" stereo network (123,345 parameters) started from the weights of the review's run on synthetic
+ray-traced pairs (`docs/specification/review_results/model_fixed.pt`). It was trained for 40 epochs on the Gazebo
+pairs, which took 34 minutes on the GTX 1660 Ti. The checkpoint with the best validation EPE (epoch 39) was then tested
+on the 4,766 pairs of the test courses, which it never saw.
+
+| Metric on the test courses | Result | Gate | Passed |
+|---|---|---|---|
+| EPE of D~ (1/4-resolution px) | 0.325 | ≤ 0.35 | yes |
+| outliers > 3 px | 1.1 % | ≤ 4 % | yes |
+| exp(-0.5 Z) MAE | 0.0221 | ≤ 0.025 | yes |
+| latency, batch 1, FP32, GTX 1660 Ti | 1.2 ms | ≤ 2.5 ms | yes |
+| depth MAE, 0.24–0.6 m | 1.97 cm | ≤ 2 cm | yes, just |
+| depth MAE, 0.6–1.2 m | 5.5 cm | ≤ 6 cm | yes |
+| depth MAE, 1.2–2.0 m | 13.4 cm | ≤ 20 cm | yes |
+| depth MAE, 2–10 m | 53.5 cm | none | |
+| specification's gate (a): depth MAE over 0–2 m | 5.4 cm | ≤ 4.5 cm | no (replaced, see below) |
+
+| Epoch | 1 | 5 | 10 | 20 | 30 | 40 |
+|---|---|---|---|---|---|---|
+| validation EPE (px) | 0.484 | 0.428 | 0.403 | 0.364 | 0.342 | 0.333 |
+| validation depth MAE, 0–2 m (cm) | 8.1 | 7.4 | 6.9 | 5.7 | 5.6 | 5.3 |
+
+No step produced a non-finite loss, and the gradient-norm clip at 100 was reached only in the first epoch.
+
+- **Observation.** Every criterion passes except the specification's gate (a). The review predicted this
+  (`REVIEW.md`, 3.2). A disparity error turns into a depth error that grows with the square of the depth. At the EPE
+  gate of 0.35 px this is about 2 cm at 0.5 m but about 36 cm at 2 m. So a single MAE over 0–2 m mostly measures the
+  far pixels, and it cannot be met together with gate (b).
+  **Change.** The review had already replaced gate (a) with the per-band gate (fix 7). The training script still
+  counted (a) in its pass decision, so the run printed "NOT PASSED". We took (a) out of the decision (it is still
+  reported, as `spec_gate_a`) and recomputed the gate from the same test metrics, without retraining. The report file
+  (`checkpoints/v3/stereo_v3_report.json`) keeps a note of the original result.
+- **Observation.** The close band (0.24–0.6 m) matters most for not hitting walls, and it passes with almost no
+  margin: 1.97 cm against 2 cm. The pixels whose match lies left of the right image are 20 % of the image, and their
+  error is about twice the average (0.63 px against 0.33 px).
+- **Observation.** The validation error was still falling slowly at epoch 40. More data, or more epochs at a low
+  learning rate, should improve the network further. We kept this network so that the reinforcement learning could
+  start; it can be swapped later, because the stereo network is frozen and the policy only sees its output.
+- In the workers, the stereo network runs on one CPU thread in about 18–20 ms per frame, small next to the 0.3 s
+  control step.
+
+### 5.2 v3 reinforcement learning
+
+Started on 2026-12-10 at 16:23 with the learner and three workers, each with its own Gazebo. *In progress: the
+warm start, the curriculum and the success rates will be added here.*
 
 ## 6. Reproducing
 
