@@ -47,7 +47,8 @@ def main():
     ap.add_argument("--episodes", type=int, default=25, help="w0 episodes per Gazebo cycle")
     ap.add_argument("--max-steps", type=int, default=240)
     ap.add_argument("--max-wall-sec", type=int, default=36000)
-    ap.add_argument("--utd", type=float, default=0.5, help="gradient updates per new transition")
+    ap.add_argument("--utd", type=float, default=float(os.environ.get("MY_BOT_RL_V3_UTD", "1.0")),
+                    help="gradient updates per new transition (TD3's usual 1; v2 ran ~0.3 with a slower learner)")
     ap.add_argument("--critic-batch", type=int, default=128)
     ap.add_argument("--actor-batch", type=int, default=32)
     ap.add_argument("--critic-warmup", type=int, default=int(os.environ.get("MY_BOT_RL_V3_CRITIC_WARMUP", "3000")))
@@ -304,6 +305,7 @@ def main():
                 "actor_enabled": H["actor_enabled"], "w0_eps": H["w0_eps"], "worker_eps": H["worker_eps"],
                 "teacher_eps": H["teacher_eps"], "replay": replay.count_valid(), "student": replay.count_student(),
                 "it": agent.total_it, "critic_updates": agent.critic_updates, "actor_updates": agent.actor_updates,
+                "utd_eff": round(agent.total_it / max(1, int(H["transitions"])), 3),
                 "sr25": round(_sr(pr, 25), 3), "sr100": round(_sr(pr, 100), 3), "n_phase_eps": len(pr),
                 "metrics": {k: round(float(v), 4) for k, v in metrics.items()},
                 "last": summ,

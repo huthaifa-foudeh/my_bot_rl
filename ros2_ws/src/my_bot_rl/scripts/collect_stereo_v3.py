@@ -3,8 +3,8 @@
 Stage 0 of v3: stereo pairs with ground-truth depth, rendered in Gazebo on the training courses.
 
 Each course (perlin phases 1-8, textured with textures that no other course uses, random sun and fill light) is loaded
-into a headless Gazebo server together with a static camera rig carrying the robot's stereo cameras (128x128 L8, hfov
-1.05, baseline 0.14 m) and a depth camera at the left camera. The rig is teleported to sampled poses and the paused
+into a headless Gazebo server together with a static camera rig carrying the robot's stereo cameras (128x128 L16
+through the camera response of env/stereo_camera.py, hfov 1.05, baseline 0.14 m) and a depth camera at the left camera. The rig is teleported to sampled poses and the paused
 simulation is stepped until the three images of a new frame arrive.
 
 The spec collects the pairs along teacher trajectories, with +-28 deg pitch/roll jitter and close-wall approaches at

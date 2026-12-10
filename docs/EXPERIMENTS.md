@@ -212,6 +212,7 @@ from the same start.
 
 1. Replace the simulated depth camera, which the real robot does not have, with stereo cameras. This work started on
    the `stereo-mlp` branch: stereo depth network, circular 1D polar CNN and residual MLP in place of the transformer.
+   Its log is `EXPERIMENTS_V3.md`.
 2. Evaluate the best checkpoint on the two held-out maps, which the robot never trained on, and record videos.
 3. If the box maze stays near 30%, record videos of failed box-maze episodes specifically. Video is what revealed the
    problem last time.
