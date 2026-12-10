@@ -22,16 +22,24 @@
 """
 
 import collections
+import glob
 import heapq
 import json
 import math
 import os
 import random
+import re
 import numpy as np
 from skimage.measure import marching_cubes
 
+from . import textures
+
 
 MAX_CURRICULUM_PHASE = 8
+
+# Stage-0 stereo data collection (scripts/collect_stereo_v3.py) sets this to get the floor height map and the eroded
+# traversable mask in the episode meta ("floor": {"xs", "ys", "z_floor", "trav"}), to place the camera rig.
+ATTACH_FLOOR_META = False
 
 # Exact v1 arena dimensions (Phases 1 & 2)
 V1_ARENA_X_MIN, V1_ARENA_X_MAX = -10.0, 10.0
@@ -250,15 +258,58 @@ def write_marching_cubes_obj(verts: np.ndarray, faces: np.ndarray, normals: np.n
         f.write("\n".join(lines) + "\n")
 
 
-def _build_course_sdf(obj_path: str, half_x: float, half_y: float, include_v1_start_pads: bool = False) -> str:
+def _textured_course_visuals(verts, faces, vnormals, obj_path: str, half_x: float, half_y: float, seed: int):
+    """v3 stereo: textured floor/wall visuals of the cave mesh and of the perimeter walls (None when disabled)."""
+    if not textures.textures_enabled():
+        return None
+    prefix = obj_path[:-4] + "_vis"
+    m = re.search(r"_w(\d+)_ep(\d+)$", obj_path[:-4])
+    if m:                                    # drop this worker's visual meshes of older episodes
+        wid, ep = m.group(1), int(m.group(2))
+        for p in glob.glob(os.path.join(os.path.dirname(obj_path), f"perlin_mesh_w{wid}_ep*_vis_*.obj")):
+            m2 = re.search(r"_ep(\d+)_vis_", os.path.basename(p))
+            if m2 and int(m2.group(1)) < ep - 1:
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+    tex = textures.pick_course_textures(seed)
+    cave = textures.write_textured_cave_meshes(verts, faces, vnormals, prefix)
+    perim = textures.write_course_meshes(textures.perimeter_prims(half_x, half_y), prefix)["perimeter"]
+    mesh_xml = []
+    if "wall" in cave:
+        mesh_xml.append(textures.mesh_visual("vis_wall", cave["wall"], tex["wall_png"], tex["wall_tint"]))
+    if "floor" in cave:
+        mesh_xml.append(textures.mesh_visual("vis_floor", cave["floor"], tex["floor_png"], tex["floor_tint"]))
+    return {"mesh_visuals": "\n      ".join(mesh_xml),
+            "perimeter_visual": textures.mesh_visual("vis", perim, tex["wall_png"], tex["perim_tint"]),
+            "textures": tex}
+
+
+def _floor_meta(field, z_floor, xs, ys, zs) -> dict:
+    return {"xs": np.asarray(xs, np.float32), "ys": np.asarray(ys, np.float32),
+            "z_floor": np.asarray(z_floor, np.float32),
+            "trav": _compute_eroded_traversable(field, z_floor, xs, ys, zs)}
+
+
+def _build_course_sdf(obj_path: str, half_x: float, half_y: float, include_v1_start_pads: bool = False,
+                      textured: dict = None) -> str:
     """
     Build course_obstacles SDF containing BOTH the 3D Perlin mesh AND exact phase-matched
     perimeter walls (20m x 12m in P1-P2, 14m x 14m in P3-P8) so arena resizing is seamless.
+    textured (from _textured_course_visuals): the visuals become textured meshes, the collisions do not change.
     """
     wx_pose = half_x + 0.1
     wy_pose = half_y + 0.1
     len_y = 2.0 * half_y + 0.4
     len_x = 2.0 * half_x + 0.4
+    if textured is not None:
+        sdf = _build_course_sdf(obj_path, half_x, half_y, include_v1_start_pads, textured=None)
+        sdf = re.sub(r'<visual name="vis">\s*<geometry>\s*<mesh>.*?</visual>', textured["mesh_visuals"], sdf,
+                     count=1, flags=re.S)
+        sdf = re.sub(r'\s*<visual name="vis">\s*<geometry><box>.*?</visual>', "", sdf, flags=re.S)
+        perim_link = f'    <link name="perimeter_visual">\n      {textured["perimeter_visual"]}\n    </link>\n  </model>'
+        return sdf.replace("  </model>", perim_link, 1)
 
     pads_xml = ""
     if include_v1_start_pads:
@@ -616,12 +667,13 @@ def _generate_v1_terrain_episode(
     verts[:, 2] += zs[0]
     write_marching_cubes_obj(verts, faces, -normals, obj_path)
 
-    sdf = _build_course_sdf(obj_path, half_x=10.0, half_y=6.0, include_v1_start_pads=True)
+    textured = _textured_course_visuals(verts, faces, -normals, obj_path, 10.0, 6.0, base_seed)
+    sdf = _build_course_sdf(obj_path, half_x=10.0, half_y=6.0, include_v1_start_pads=True, textured=textured)
     with open(sdf_path, "w", encoding="utf-8") as f:
         f.write(sdf)
 
     max_mesh_z = float(np.max(verts[:, 2])) if len(verts) > 0 else 0.0
-    return {
+    meta = {
         "obj_path": obj_path,
         "sdf_path": sdf_path,
         "phase": phase,
@@ -646,7 +698,11 @@ def _generate_v1_terrain_episode(
         "num_vertices": int(len(verts)),
         "num_triangles": int(len(faces)),
         "path_xy": best_path,
+        "course_seed": int(base_seed),
     }
+    if ATTACH_FLOOR_META:
+        meta["floor"] = _floor_meta(best_field, best_z_floor, xs, ys, zs)
+    return meta
 
 
 def _generate_rat_maze_graph(dx: int, dy: int, p_punch: float, rng: random.Random):
@@ -1332,7 +1388,8 @@ def _generate_v2_maze_episode(
     verts[:, 2] += zs[0]
     write_marching_cubes_obj(verts, faces, -normals, obj_path)
 
-    sdf = _build_course_sdf(obj_path, half_x=7.0, half_y=7.0, include_v1_start_pads=False)
+    textured = _textured_course_visuals(verts, faces, -normals, obj_path, 7.0, 7.0, base_seed)
+    sdf = _build_course_sdf(obj_path, half_x=7.0, half_y=7.0, include_v1_start_pads=False, textured=textured)
     with open(sdf_path, "w", encoding="utf-8") as f:
         f.write(sdf)
 
@@ -1385,7 +1442,7 @@ def _generate_v2_maze_episode(
             c_i = sp_prev.get(c_i)
         sp_idx.reverse()
 
-    return {
+    meta = {
         "obj_path": obj_path,
         "sdf_path": sdf_path,
         "phase": phase,
@@ -1417,7 +1474,11 @@ def _generate_v2_maze_episode(
         "geo_xs": xs.astype(np.float32),
         "geo_ys": ys.astype(np.float32),
         "geo_dist_grid": geo_dist_grid,
+        "course_seed": int(base_seed),
     }
+    if ATTACH_FLOOR_META:
+        meta["floor"] = _floor_meta(best_field, best_z_floor, xs, ys, zs)
+    return meta
 
 
 def generate_perlin_terrain_episode(

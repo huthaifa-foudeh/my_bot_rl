@@ -1,14 +1,23 @@
 """
-Textured visuals for the box-primitive maps (v3 stereo cameras).
+Textured visuals for the v3 stereo cameras.
 
 Grayscale stereo matching needs texture: a uniformly shaded wall gives a flat intensity profile and the correlation
-volume has no peak. So, when MY_BOT_RL_TEXTURE is on (default), course_sdf() draws the walls and the floor as OBJ
-meshes whose UVs are world coordinates divided by the tile size (the texture repeats every TILE_M metres instead of
-being stretched over each box face), with a PBR albedo map. The collisions stay the exact <box>/<cylinder> primitives.
+volume has no peak. When textures_enabled() (on by default when MY_BOT_RL_V3=1, else set MY_BOT_RL_TEXTURE=1),
+terrain/perlin.py draws each course with textured visuals:
+
+  * the marching-cubes mesh is split into a floor visual (faces whose normal points up, n_z >= FLOOR_NZ) and a wall
+    visual. Texture coordinates come from a planar projection per face onto the axis plane closest to the face normal,
+    in world metres divided by the tile size, so the texture keeps its scale everywhere instead of being stretched;
+  * the perimeter walls become one mesh with the same kind of coordinates (a box visual would stretch one tile over a
+    14 m face);
+  * the collisions stay the untextured mesh and the boxes.
 
 Textures are tileable multi-scale noise (white noise shaped by a 1/f^beta spectrum in the Fourier domain, which is
-periodic by construction) plus a little cellular grain, generated once per process into TEXTURE_DIR. Each episode picks
-one wall texture and one floor texture, and a tint per map kind, so the stereo network sees varied albedo.
+periodic by construction) plus, for most of them, cellular cracks. Two sources:
+
+  * a fixed pool (POOL_WALL wall and POOL_FLOOR floor textures) for RL episodes;
+  * a new texture per course seed when MY_BOT_RL_TEXTURE_UNIQUE=1 (Stage-0 data collection), so the courses held out
+    for validation and test also have textures the stereo network never saw.
 """
 
 import math
@@ -18,18 +27,23 @@ import random
 import numpy as np
 
 TEXTURE_ENV = "MY_BOT_RL_TEXTURE"
+UNIQUE_ENV = "MY_BOT_RL_TEXTURE_UNIQUE"
 TEXTURE_DIR = os.environ.get("MY_BOT_RL_TEXTURE_DIR", "/tmp/my_bot_rl_textures")
-N_WALL_TEX = 8
+N_WALL_TEX = 8                 # the first textures of each pool (tools/stereo_check/synth_stereo.py uses these)
 N_FLOOR_TEX = 4
+POOL_WALL = 16
+POOL_FLOOR = 8
 TEX_PX = 512
 WALL_TILE_M = 1.0              # 512 px per metre -> ~2 mm texels; at 1 m a camera pixel covers ~9 mm
 FLOOR_TILE_M = 1.5
+FLOOR_NZ = 0.75                # faces steeper than ~41 degrees are walls
 CYL_SIDES = 16
 FLOOR_Z = 0.002                # 2 mm above the ground plane (no z-fighting with its grey visual)
 
 
 def textures_enabled() -> bool:
-    return os.environ.get(TEXTURE_ENV, "1") != "0"
+    default = "1" if os.environ.get("MY_BOT_RL_V3", "0") == "1" else "0"
+    return os.environ.get(TEXTURE_ENV, default) != "0"
 
 
 def _noise(rng: np.random.Generator, n: int, beta: float) -> np.ndarray:
@@ -69,20 +83,39 @@ def make_texture(seed: int, kind: str = "wall") -> np.ndarray:
     return (out * 255.0).astype(np.uint8)
 
 
-def ensure_textures() -> dict:
-    """Writes the PNGs once (cheap to regenerate, deterministic) and returns {'wall': [...], 'floor': [...]}."""
+def texture_png(kind: str, seed: int) -> str:
+    """Path of the PNG for (kind, seed); written once (deterministic), atomically, so parallel workers can share it."""
     from PIL import Image
     os.makedirs(TEXTURE_DIR, exist_ok=True)
-    out = {"wall": [], "floor": []}
-    for kind, n_tex, base in (("wall", N_WALL_TEX, 1000), ("floor", N_FLOOR_TEX, 2000)):
-        for i in range(n_tex):
-            path = os.path.join(TEXTURE_DIR, f"{kind}_{i}.png")
-            if not os.path.exists(path):
-                tmp = f"{path}.{os.getpid()}.tmp.png"
-                Image.fromarray(make_texture(base + i, kind)).save(tmp)
-                os.replace(tmp, path)
-            out[kind].append(path)
-    return out
+    path = os.path.join(TEXTURE_DIR, f"{kind}_s{seed}.png")
+    if not os.path.exists(path):
+        tmp = f"{path}.{os.getpid()}.tmp.png"
+        Image.fromarray(make_texture(seed, kind)).save(tmp)
+        os.replace(tmp, path)
+    return path
+
+
+def ensure_textures() -> dict:
+    """The first N_WALL_TEX / N_FLOOR_TEX pool textures: {'wall': [...], 'floor': [...]}."""
+    return {"wall": [texture_png("wall", 1000 + i) for i in range(N_WALL_TEX)],
+            "floor": [texture_png("floor", 2000 + i) for i in range(N_FLOOR_TEX)]}
+
+
+def pick_course_textures(seed: int) -> dict:
+    """Wall and floor textures plus tints for one course. Same seed -> same choice."""
+    rng = random.Random(int(seed) * 7919 + 17)
+    if os.environ.get(UNIQUE_ENV, "0") == "1":
+        wall_seed, floor_seed = 10_000_000 + int(seed), 20_000_000 + int(seed)
+    else:
+        wall_seed, floor_seed = 1000 + rng.randrange(POOL_WALL), 2000 + rng.randrange(POOL_FLOOR)
+
+    def tint(base, lo, hi):
+        k = rng.uniform(lo, hi)
+        return " ".join(f"{min(1.0, c * k):.3f}" for c in base) + " 1"
+
+    return {"wall_png": texture_png("wall", wall_seed), "floor_png": texture_png("floor", floor_seed),
+            "wall_tint": tint((0.86, 0.74, 0.62), 0.75, 1.15), "floor_tint": tint((0.80, 0.72, 0.64), 0.70, 1.10),
+            "perim_tint": tint((0.82, 0.84, 0.88), 0.75, 1.10), "wall_seed": wall_seed, "floor_seed": floor_seed}
 
 
 # ------------------------------------------------------------------------------------------------ OBJ writer
@@ -103,10 +136,14 @@ class _Obj:
         lines = [f"v {x:.4f} {y:.4f} {z:.4f}" for x, y, z in self.v]
         lines += [f"vt {u:.4f} {w:.4f}" for u, w in self.vt]
         lines += [f"f {a}/{ta} {b}/{tb} {c}/{tc}" for a, b, c, ta, tb, tc in self.f]
-        tmp = f"{path}.{os.getpid()}.tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(lines) + "\n")
-        os.replace(tmp, path)
+        _write_atomic(path, "\n".join(lines) + "\n")
+
+
+def _write_atomic(path: str, text: str):
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
 
 
 def _wall_faces(obj: _Obj, corners, h, u_off):
@@ -142,7 +179,7 @@ def _cyl_corners(p):
 
 def write_course_meshes(prims, out_prefix: str, floor_half=None) -> dict:
     """
-    One OBJ per map kind present (so each kind keeps its tint) + one floor OBJ.
+    Box/cylinder primitives -> one OBJ per map kind present (so each kind keeps its tint) + an optional floor OBJ.
     Returns {kind: obj_path, "__floor__": floor_path}. out_prefix must be unique per distinct geometry (gz caches
     meshes by file name).
     """
@@ -168,7 +205,66 @@ def write_course_meshes(prims, out_prefix: str, floor_half=None) -> dict:
     return paths
 
 
+def perimeter_prims(half_x: float, half_y: float, thick: float = 0.2, h: float = 0.9) -> list:
+    """The four perimeter walls of perlin.py's course SDF as box primitives (same placement as the collisions)."""
+    wx, wy = half_x + 0.5 * thick, half_y + 0.5 * thick
+    ly, lx = 2.0 * half_y + 2.0 * thick, 2.0 * half_x + 2.0 * thick
+    return [{"type": "box", "x": -wx, "y": 0.0, "yaw": 0.0, "sx": thick, "sy": ly, "h": h, "kind": "perimeter"},
+            {"type": "box", "x": wx, "y": 0.0, "yaw": 0.0, "sx": thick, "sy": ly, "h": h, "kind": "perimeter"},
+            {"type": "box", "x": 0.0, "y": -wy, "yaw": 0.0, "sx": lx, "sy": thick, "h": h, "kind": "perimeter"},
+            {"type": "box", "x": 0.0, "y": wy, "yaw": 0.0, "sx": lx, "sy": thick, "h": h, "kind": "perimeter"}]
+
+
+def _fmt_rows(fmt: str, arr: np.ndarray) -> str:
+    return "\n".join(fmt % tuple(r) for r in arr)
+
+
+def write_textured_cave_meshes(verts: np.ndarray, faces: np.ndarray, vnormals: np.ndarray, out_prefix: str) -> dict:
+    """
+    Marching-cubes mesh -> {"wall": obj, "floor": obj} with texture coordinates (groups without faces are left out).
+    vnormals must point into the air (the same normals the collision OBJ is written with).
+    """
+    v = np.asarray(verts, dtype=np.float64)
+    f = np.asarray(faces, dtype=np.int64)
+    vn = np.asarray(vnormals, dtype=np.float64)
+    nf = vn[f].mean(axis=1)
+    nf /= np.linalg.norm(nf, axis=1, keepdims=True) + 1e-12
+    axis = np.argmax(np.abs(nf), axis=1)                                     # 0: x, 1: y, 2: z
+    is_floor = nf[:, 2] >= FLOOR_NZ
+    out = {}
+    for name, sel, tile in (("wall", ~is_floor, WALL_TILE_M), ("floor", is_floor, FLOOR_TILE_M)):
+        if not np.any(sel):
+            continue
+        fv, ax = f[sel], axis[sel]
+        # one texture coordinate per (vertex, projection axis) used in this group
+        uniq, inv = np.unique((fv * 3 + ax[:, None]).ravel(), return_inverse=True)
+        uv_v, uv_ax = uniq // 3, uniq % 3
+        p = v[uv_v]
+        uv = np.stack([np.where(uv_ax == 0, p[:, 1], p[:, 0]), np.where(uv_ax == 2, p[:, 1], p[:, 2])], 1) / tile
+        ft_new = inv.ravel().reshape(-1, 3) + 1
+        v_ids, fv_new = np.unique(fv.ravel(), return_inverse=True)
+        fv_new = fv_new.ravel().reshape(-1, 3) + 1
+        tri = np.stack([fv_new[:, 0], ft_new[:, 0], fv_new[:, 0], fv_new[:, 1], ft_new[:, 1], fv_new[:, 1],
+                        fv_new[:, 2], ft_new[:, 2], fv_new[:, 2]], 1)
+        text = "\n".join([
+            "# textured marching-cubes mesh (" + name + ")",
+            _fmt_rows("v %.4f %.4f %.4f", v[v_ids]),
+            _fmt_rows("vn %.4f %.4f %.4f", vn[v_ids]),
+            _fmt_rows("vt %.4f %.4f", uv),
+            _fmt_rows("f %d/%d/%d %d/%d/%d %d/%d/%d", tri),
+        ]) + "\n"
+        path = f"{out_prefix}_{name}.obj"
+        _write_atomic(path, text)
+        out[name] = path
+    return out
+
+
 def pbr_material(albedo_path: str, tint: str) -> str:
     return (f"<material><ambient>{tint}</ambient><diffuse>{tint}</diffuse><specular>0.04 0.04 0.04 1</specular>"
             f"<pbr><metal><albedo_map>{albedo_path}</albedo_map><roughness>0.9</roughness>"
             f"<metalness>0.0</metalness></metal></pbr></material>")
+
+
+def mesh_visual(name: str, obj_path: str, albedo_path: str, tint: str) -> str:
+    return (f'<visual name="{name}"><geometry><mesh><uri>file://{obj_path}</uri></mesh></geometry>'
+            f"{pbr_material(albedo_path, tint)}</visual>")

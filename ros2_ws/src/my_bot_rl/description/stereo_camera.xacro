@@ -1,9 +1,11 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro">
 
-    <!-- v3 stereo pair (docs/specification, section 2.1): two rectified grayscale cameras, 128x128 L8, horizontal FOV
+    <!-- v3 stereo pair (docs/specification, section 2.1): two rectified grayscale cameras, 128x128, horizontal FOV
          1.05 rad (f = 110.49 px), baseline 0.14 m, at (0.175, +-0.070, 0.075) on the chassis like the old depth camera.
-         Both render at the same rate, so each left frame has a right frame with the same stamp.
+         Both render at the same rate, so each left frame has a right frame with the same stamp. They render 16-bit
+         linear gray (L16); my_bot_rl/env/stereo_camera.py turns a pair into the spec's 8-bit images (gamma +
+         shared auto-exposure), the same way for the Stage-0 data and on the robot.
          enable_stereo_gt adds a depth camera at exactly the left camera's pose and intrinsics: the Stage-0 labels and
          the oracle input while the stereo network is not trained. -->
 
@@ -58,7 +60,7 @@
                     <image>
                         <width>128</width>
                         <height>128</height>
-                        <format>L8</format>
+                        <format>L16</format>
                     </image>
                     <clip>
                         <near>0.1</near>
