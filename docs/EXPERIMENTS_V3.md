@@ -174,8 +174,23 @@ No step produced a non-finite loss, and the gradient-norm clip at 100 was reache
 
 ### 5.2 v3 reinforcement learning
 
-Started on 2026-12-10 at 16:23 with the learner and three workers, each with its own Gazebo. *In progress: the
-warm start, the curriculum and the success rates will be added here.*
+Started on 2026-12-10 at 16:23 with the learner and three workers, each with its own Gazebo.
+
+**Warm start (stage 1, phase 1).**
+- 12 teacher episodes with the v1 cave teacher, then 2,000 BC steps on 1,647 teacher transitions (4 minutes). The BC
+  loss fell from 0.307 to 0.0047, far below the gate of 0.07. While BC ran, the workers drove 12 more teacher
+  episodes.
+- Critic-only warm-up: 4,045 critic updates on 3,401 student transitions. The actor started learning at 16:44,
+  21 minutes after the start.
+
+**Observation: the teacher is weak in phase 1.** The v1 teacher reached the goal in only 10 of its 24 episodes
+(42 %). In 9 it stopped making progress and the novelty rule ended the episode, and in 5 it ran out of steps. The
+student copied it. Before the actor started learning, it reached the goal in 5 of 9 episodes on w0 (56 %), and in 7 of
+21 noisy worker episodes (33 %, with 2 rollovers). To pass stage 1 (80 % over 25 episodes), the student has to beat
+its teacher clearly, and that is the job of the reinforcement learning. The robot itself is the same as in v2: the
+new camera links have no collision shape and weigh 10 g each.
+
+*In progress: the curriculum and the success rates will be added here.*
 
 ## 6. Reproducing
 
