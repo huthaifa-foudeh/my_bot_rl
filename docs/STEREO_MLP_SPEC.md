@@ -8,6 +8,14 @@ which replaces the 96-token transformer.
 attention goes to visual tokens). Two plain grayscale cameras and a small stereo network can give the same input on
 the real robot.
 
+**Read [`specification/REVIEW.md`](specification/REVIEW.md) before steps 3–5.** The architecture is consistent, but:
+- the RL protocol as written trains the critic on stored memory and queries it on recomputed memory, the likely cause
+  of divergence;
+- the stereo network as written does not reach its Stage-0 gate, and two small changes make it pass;
+- the ground-truth pooling can produce NaN.
+
+The review has the fixes and the Stage-0 measurements.
+
 ## Status
 
 | Step | What | State |
