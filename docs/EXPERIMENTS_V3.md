@@ -190,6 +190,49 @@ student copied it. Before the actor started learning, it reached the goal in 5 o
 its teacher clearly, and that is the job of the reinforcement learning. The robot itself is the same as in v2: the
 new camera links have no collision shape and weigh 10 g each.
 
+**Observation: a dip when the actor starts learning.** Success over all student episodes, in 10-minute bins after the
+actor was switched on:
+
+| | before | 0–10 min | 10–20 min | 20–30 min |
+|---|---|---|---|---|
+| reached the goal | 11 / 29 (38 %) | 4 / 28 (14 %) | 7 / 33 (21 %) | 8 / 25 (32 %) |
+| rollovers | 2 | 7 | 4 | 3 |
+
+On the teacher rows, the BC error jumped from 0.0047 to 0.029 in the first learner episode, then fell back to
+0.005–0.008. The review predicted such a dip (`REVIEW.md`, 2.3).
+
+- **Hypothesis 1: Adam's memory of the BC phase.** The actor's optimizer keeps running averages of the squared
+  gradients from BC, where the gradients are small. When the larger RL gradients arrive, the first steps would be
+  much larger than the learning rate until those averages catch up. **Test:** offline, on a copy of the saved agent
+  and replay, we re-converged BC and then ran the same 600 actor updates three ways: optimizer state kept, optimizer
+  reset, and reset plus a learning-rate ramp (`tools/v3_checks/bc_to_rl_switch.py`; the full numbers are in
+  `bc_to_rl_switch_results.json` next to it).
+
+  | After 50 actor updates | state kept | reset | reset + ramp |
+  |---|---|---|---|
+  | step size, in units of one plain learning-rate step | 0.48 | 0.31 | 0.02 |
+  | distance of the actor weights from BC | 1.70 | 1.13 | 0.14 |
+  | mean change of the actions on student states | 0.22 | 0.20 | 0.09 |
+  | BC error on teacher states | 0.028 | 0.025 | 0.010 |
+
+  The kept state makes the first steps only about 1.5 times larger: the RL gradients were 2–4 times the BC gradients,
+  not 20 times. And all three variants end up in the same place: a mean action change of about 0.25 and a BC error
+  about five times its BC value. With the kept or reset optimizer this took 150–200 actor updates, and with the ramp
+  about 400. **Result:** the hypothesis is rejected as the main cause.
+  **Change kept anyway:** when the actor starts learning, it now gets a fresh optimizer, and its learning rate ramps up
+  over 1,000 actor updates. This does not change where the policy goes. It makes the first changes about ten times
+  smaller, so the critic sees the new behaviour while it appears gradually, instead of after a jump.
+- **Hypothesis 2: on its own states, the student is held near the teacher only indirectly.** In all three variants,
+  the policy settled at the same distance from BC, so the RL term has its own optimum. The BC term only acts on the
+  teacher's states, and it fades as student data dilutes the 24 teacher episodes. v2 did not run its first phases like this (`scripts/train.py`,
+  `compute_phase_schedules`). In phase 1 it used DAgger: the v1 teacher, which needs only the LiDAR and the goal,
+  labelled the student's own states, with a weight going from 0.60 to 0.20. On top of that, a third of the worker
+  episodes were driven by the teacher. Phase 2 used the same with less weight, and phases 3–5 used A* teacher episodes.
+  The v3 specification keeps only the 12-episode warm-up and the A* teacher of stage 4.
+  **Decision:** we keep the specification as it is for now, because the success rate was recovering in the third
+  bin. If stage 1 is still at the teacher's level after about two hours of reinforcement learning, the next step is
+  v2's DAgger for phases 1–2.
+
 *In progress: the curriculum and the success rates will be added here.*
 
 ## 6. Reproducing

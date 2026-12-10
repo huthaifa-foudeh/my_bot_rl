@@ -173,6 +173,30 @@ def test_actor_loss_does_not_move_the_critic():
     assert all(p.requires_grad for p in agent.critic.parameters())
 
 
+def test_actor_phase_resets_adam_and_ramps_lr(tmp_path):
+    rng = np.random.default_rng(9)
+    rb = _filled(rng)
+    agent = _agent()
+    for _ in range(3):
+        agent.pretrain_bc_step(rb.sample_windows(8, 3, 4, rows="teacher"))
+    assert len(agent.actor_opt.state) > 0                       # BC leaves Adam moments behind
+    agent.start_actor_phase(ramp_updates=4)
+    assert len(agent.actor_opt.state) == 0 and agent.actor_ramp == (agent.actor_updates, 4)
+    base, seen = agent.lr_actor, []
+    while agent.actor_ramp is not None:
+        n0 = agent.actor_updates
+        agent.update(rb.sample_windows(16, 3, 1, rows="student"), rb.sample_windows(8, 3, 4))
+        if agent.actor_updates > n0:
+            seen.append(float(agent.actor_opt.param_groups[0]["lr"]))
+            if len(seen) == 2:                                  # a resume in the middle continues the ramp
+                path = str(tmp_path / "ramp.pt")
+                agent.save(path)
+                agent2 = _agent()
+                agent2.load(path)
+                assert agent2.actor_ramp == agent.actor_ramp
+    assert seen == pytest.approx([base * k / 4 for k in (1, 2, 3, 4)])
+
+
 def test_checkpoint_and_rollout_policy(tmp_path):
     agent = _agent()
     path = str(tmp_path / "a.pt")
@@ -232,3 +256,33 @@ def test_cuda_graph_steps_match_eager():
     graph.update(*wins[1])
     assert graph._graphs["actor"]["graph"] is g_before
     assert float(graph.actor_opt.param_groups[0]["lr"]) == pytest.approx(3e-6)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need a GPU")
+def test_cuda_graph_actor_phase_matches_eager():
+    rng = np.random.default_rng(10)
+    rb = _filled(rng, n_eps=16, device="cuda")
+    torch.manual_seed(0)
+    kw = dict(device="cuda", use_amp=False, smooth_sigma=0.0)
+    eager = TD3AgentV3(use_cuda_graphs=False, **kw)
+    graph = TD3AgentV3(use_cuda_graphs=True, **kw)
+    nets = ("actor", "actor_target", "critic", "critic_target", "aux_head", "geo_head")
+    for name in nets:
+        getattr(graph, name).load_state_dict(getattr(eager, name).state_dict())
+    wins = [(rb.sample_windows(32, 3, 1, rows="student"), rb.sample_windows(8, 3, 4)) for _ in range(10)]
+    for cw, aw in wins[:4]:
+        eager.update(cw, aw)
+        graph.update(cw, aw)
+    g_before = graph._graphs["actor"]["graph"]
+    eager.start_actor_phase(ramp_updates=3)
+    graph.start_actor_phase(ramp_updates=3)
+    for i, (cw, aw) in enumerate(wins[4:]):                             # 3 actor updates: the whole ramp
+        me, mg = eager.update(cw, aw), graph.update(cw, aw)
+        for k in me:
+            assert abs(me[k] - mg[k]) <= 1e-4 * max(1.0, abs(me[k])), (i, k, me[k], mg[k])
+    assert graph._graphs["actor"]["graph"] is not g_before              # recaptured on the fresh optimiser state
+    assert eager.actor_ramp is None and graph.actor_ramp is None
+    assert float(graph.actor_opt.param_groups[0]["lr"]) == pytest.approx(graph.lr_actor)
+    for name in nets:
+        for a, b in zip(getattr(eager, name).parameters(), getattr(graph, name).parameters()):
+            assert torch.allclose(a, b, atol=1e-5, rtol=1e-4), name

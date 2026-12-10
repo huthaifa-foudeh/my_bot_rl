@@ -54,6 +54,8 @@ def main():
     ap.add_argument("--actor-batch", type=int, default=32)
     ap.add_argument("--critic-warmup", type=int, default=int(os.environ.get("MY_BOT_RL_V3_CRITIC_WARMUP", "3000")))
     ap.add_argument("--student-warmup", type=int, default=int(os.environ.get("MY_BOT_RL_V3_STUDENT_WARMUP", "3000")))
+    ap.add_argument("--actor-ramp", type=int, default=int(os.environ.get("MY_BOT_RL_V3_ACTOR_RAMP", "1000")),
+                    help="actor updates over which the actor LR ramps up after BC (fresh Adam moments); 0 = off")
     ap.add_argument("--replay-capacity", type=int, default=66_000)
     ap.add_argument("--lr-actor", type=float, default=float(os.environ.get("MY_BOT_RL_LR_ACTOR", "1e-4")))
     ap.add_argument("--lr-critic", type=float, default=float(os.environ.get("MY_BOT_RL_LR_CRITIC", "3e-4")))
@@ -244,9 +246,12 @@ def main():
                         credit["n"] = min(credit["n"] + max(0, args.critic_warmup - done_cw), 4000.0)
                     wake.set()
                 if n_stud >= args.student_warmup and done_cw >= args.critic_warmup:
+                    if args.actor_ramp > 0:
+                        with lock_cuda:                                    # fresh Adam moments + LR ramp (td3_v3)
+                            agent.start_actor_phase(ramp_updates=args.actor_ramp)
                     H["actor_enabled"] = True
                     log.info(f"[v3] critic warm-up done ({done_cw} critic-only updates on {n_stud:,} student "
-                             f"transitions): actor updates ON")
+                             f"transitions): actor updates ON (LR ramp over {args.actor_ramp} actor updates)")
 
             # ---------------- w0 episode
             s4 = bool(H["stage4"])

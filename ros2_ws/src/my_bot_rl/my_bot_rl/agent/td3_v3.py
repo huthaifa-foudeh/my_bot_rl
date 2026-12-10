@@ -140,6 +140,7 @@ class TD3AgentV3:
         self._bc_w = torch.zeros((), device=self.device)    # lambda_bc as a device scalar (read inside the actor graph)
         self._lr_dirty = False
         self._pairs = {}
+        self.actor_ramp = None                              # (first actor update, length) of the LR ramp, or None
 
     # ------------------------------------------------------------------ helpers
     def _ac(self):
@@ -186,6 +187,26 @@ class TD3AgentV3:
                 else:
                     pg["lr"] = self._lr_value(lr)
                     self._graphs.clear()
+
+    def reset_actor_optimizer(self):
+        """Fresh AdamW moments for the actor (and its observer heads); the old step graph used the old state."""
+        self.actor_opt = torch.optim.AdamW(self._actor_params(), lr=self._lr_value(self.lr_actor), weight_decay=1e-5,
+                                           capturable=self.use_graphs)
+        self._graphs.pop("actor", None)
+
+    def start_actor_phase(self, ramp_updates: int = 1000):
+        """The BC -> RL switch. BC leaves Adam's second moments sized for its small gradients, so with the larger RL
+        gradients the first steps would be many times lr until the moments catch up (~1/(1 - beta2) = 1000 steps).
+        So: fresh moments, and the actor LR ramps linearly from lr/ramp_updates to lr over ramp_updates updates."""
+        self.reset_actor_optimizer()
+        self.actor_ramp = (int(self.actor_updates), int(ramp_updates)) if ramp_updates > 0 else None
+
+    def _set_actor_lr(self, lr: float):
+        for pg in self.actor_opt.param_groups:
+            if torch.is_tensor(pg["lr"]):
+                pg["lr"].fill_(lr)                          # in place: the captured actor step reads this tensor
+            else:
+                pg["lr"] = float(lr)
 
     def _normalise_optimizers(self):
         """After loading optimiser state: capturable groups with tensor rates and step counters on the device when
@@ -284,6 +305,12 @@ class TD3AgentV3:
             self.critic_updates += 1
         do_actor = (not critic_only) and actor_win is not None and (self.total_it % self.policy_delay == 0)
         if do_actor:
+            if self.actor_ramp is not None:
+                start, n = self.actor_ramp
+                frac = min(1.0, (self.actor_updates - start + 1) / float(n))
+                self._set_actor_lr(self.lr_actor * frac)
+                if frac >= 1.0:
+                    self.actor_ramp = None
             self._bc_w.fill_(self.lambda_bc if bc_weight is None else float(bc_weight))
             metrics.update(zip(ACTOR_KEYS, self._run("actor", self._actor_core, actor_win)))
             self.actor_updates += 1
@@ -491,6 +518,7 @@ class TD3AgentV3:
             "total_it": self.total_it,
             "critic_updates": self.critic_updates,
             "actor_updates": self.actor_updates,
+            "actor_ramp": self.actor_ramp,
         }
         if extra:
             payload.update(extra)
@@ -522,6 +550,8 @@ class TD3AgentV3:
         self.total_it = int(ck.get("total_it", 0))
         self.critic_updates = int(ck.get("critic_updates", 0))
         self.actor_updates = int(ck.get("actor_updates", 0))
+        ramp = ck.get("actor_ramp")
+        self.actor_ramp = (int(ramp[0]), int(ramp[1])) if ramp else None
         return {"total_it": self.total_it, "opts_loaded": opts}
 
 
