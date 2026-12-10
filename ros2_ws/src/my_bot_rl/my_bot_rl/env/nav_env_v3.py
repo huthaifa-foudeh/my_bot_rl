@@ -115,6 +115,7 @@ class GazeboStereoNavEnvV3(GazeboPerlinNavEnv):
         self._prev_cos_geo = 1.0
         self._novelty = NoveltyCut()
         self.stereo_ms = 0.0
+        self.z_pub = self.create_publisher(Image, "/rl/z_tilde", 2)   # what the policy sees (live monitor)
 
     # ------------------------------------------------------------------ stereo input
     def _stereo_cb(self, side: int, msg: Image):
@@ -147,6 +148,11 @@ class GazeboStereoNavEnvV3(GazeboPerlinNavEnv):
         self._z_cache = (stamp, z)
         self.last_gain = float(gain)
         self.latest_depth_u8 = z
+        msg = Image()
+        msg.header.stamp.sec, msg.header.stamp.nanosec = int(stamp // 1_000_000_000), int(stamp % 1_000_000_000)
+        msg.height, msg.width, msg.encoding, msg.step = 32, 32, "mono8", 32
+        msg.data = z.tobytes()
+        self.z_pub.publish(msg)
         return z
 
     def _get_obs(self):

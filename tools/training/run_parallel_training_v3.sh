@@ -2,7 +2,8 @@
 # v3 (stereo) parallel training: learner w0 + NUM_WORKERS rollout workers, each with its own headless Gazebo
 # (GZ_PARTITION rl_v3_wN, ROS_DOMAIN_ID 80+N). Every process runs a few episodes and exits; the loops below recycle
 # Gazebo and restart it, and the learner resumes from $MY_BOT_RL_CKPT_DIR_V3 (default: checkpoints/v3).
-# Env options: NUM_WORKERS (default 3), W0_EPISODES (25 per cycle), WORKER_EPISODES (5 per cycle).
+# Env options: NUM_WORKERS (default 3), W0_EPISODES (25 per cycle), WORKER_EPISODES (5 per cycle),
+# MONITOR=0 (no live monitor window), GUI=true (Gazebo window for w0), CHASE_CAM=false (no chase camera on w0).
 # Needs the trained stereo network at checkpoints/v3/stereo_v3.pt (or MY_BOT_RL_STEREO_CKPT).
 set -eo pipefail
 if [ -z "${MY_BOT_RL_ROOT:-}" ]; then
@@ -12,6 +13,11 @@ source "$MY_BOT_RL_ROOT/environment/activate_rl.sh"
 export MY_BOT_RL_V3=1
 LOG_DIR="${V3_LOG_DIR:-/tmp/rl_v3_logs}"
 mkdir -p "$LOG_DIR"
+export DISPLAY="${DISPLAY:-:0}"
+AUTO_XAUTH=$(ls -t /run/user/$(id -u)/.mutter-Xwaylandauth.* 2>/dev/null | head -n 1 || true)
+if [ -n "$AUTO_XAUTH" ]; then
+    export XAUTHORITY="$AUTO_XAUTH"
+fi
 
 STOP_FLAG="/tmp/rl_v3_stop_flag"
 rm -f "$STOP_FLAG"
@@ -61,7 +67,8 @@ trap cleanup EXIT INT TERM
 
 run_loop() {
     local WID="$1" ROLE="$2" EPS="$3"
-    local PART="rl_v3_w${WID}" CYCLE=0
+    local PART="rl_v3_w${WID}" CYCLE=0 EXTRA=""
+    if [ "$ROLE" = learner ]; then EXTRA="chase_cam:=${CHASE_CAM:-true} gui:=${GUI:-false}"; fi
     while [ ! -f "$STOP_FLAG" ]; do
         CYCLE=$((CYCLE + 1))
         echo "=== [v3 w${WID} ${ROLE}] cycle ${CYCLE} $(date +%T) ===" >>"$LOG_DIR/w${WID}.log"
@@ -72,7 +79,7 @@ run_loop() {
             export GZ_PARTITION="$PART"
             export GZ_WORKER_ID="$WID"
             exec setsid nice -n $([ "$ROLE" = learner ] && echo 5 || echo 12) \
-                ros2 launch my_bot_rl v3.launch.py role:="$ROLE" worker_id:="$WID" episodes:="$EPS"
+                ros2 launch my_bot_rl v3.launch.py role:="$ROLE" worker_id:="$WID" episodes:="$EPS" $EXTRA
         ) >>"$LOG_DIR/w${WID}.log" 2>&1 &
         local LPID=$!
         wait "$LPID" || true
@@ -83,6 +90,16 @@ run_loop() {
         sleep 1
     done
 }
+
+if [ "${MONITOR:-1}" != "0" ]; then
+    # live monitor window (WSLg) on the learner's domain: Z_tilde, chase camera, LiDAR rings, actions, SR25
+    (
+        export ROS_DOMAIN_ID=80 MY_BOT_RL_STATUS_PATH=/tmp/training_status_v3.json
+        export MY_BOT_RL_MONITOR_DEPTH_TOPIC=/rl/z_tilde
+        exec python3 "$MY_BOT_RL_ROOT/ros2_ws/install/my_bot_rl/lib/my_bot_rl/live_monitor.py"
+    ) >>"$LOG_DIR/live_monitor.log" 2>&1 &
+    PIDS+=("$!")
+fi
 
 run_loop 0 learner "${W0_EPISODES:-25}" &
 W0_PID=$!

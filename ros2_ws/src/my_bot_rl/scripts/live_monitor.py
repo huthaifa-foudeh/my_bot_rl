@@ -49,7 +49,10 @@ from my_bot_rl.env.reward import (
 )
 
 
-STATUS_PATH = "/tmp/training_status_v2.json"
+# v3 (stereo) training sets MY_BOT_RL_STATUS_PATH=/tmp/training_status_v3.json and
+# MY_BOT_RL_MONITOR_DEPTH_TOPIC=/rl/z_tilde (the 32x32 stereo depth the policy sees, mono8).
+STATUS_PATH = os.environ.get("MY_BOT_RL_STATUS_PATH", "/tmp/training_status_v2.json")
+DEPTH_TOPIC = os.environ.get("MY_BOT_RL_MONITOR_DEPTH_TOPIC", "/depth_camera")
 TOPO_PATH = "/tmp/live_maze_topo_v2.json"
 
 ANGLES = np.linspace(-math.pi, math.pi * (255.0 / 256.0), 256, dtype=np.float32)
@@ -112,7 +115,7 @@ def _read_gpu_and_gz() -> tuple[int, int, int, int]:
 class LiveMonitorNode(Node):
     def __init__(self):
         super().__init__("live_monitor_v2")
-        self.depth_sub = self.create_subscription(Image, "/depth_camera", self._depth_cb, 5)
+        self.depth_sub = self.create_subscription(Image, DEPTH_TOPIC, self._depth_cb, 5)
         self.chase_depth_sub = self.create_subscription(Image, "/chase_depth_camera", self._chase_depth_cb, 5)
         self.scan_sub = self.create_subscription(LaserScan, "/scan", self._scan_cb, 10)
         self.imu_sub = self.create_subscription(Imu, "/imu", self._imu_cb, 10)
@@ -124,7 +127,7 @@ class LiveMonitorNode(Node):
         self.ep_sub = self.create_subscription(Int32, "/course/episode_id", self._ep_cb, 10)
 
         self.latest_gray = np.zeros((128, 128), dtype=np.uint8)
-        self.depth_stats = "Waiting for /depth_camera..."
+        self.depth_stats = f"Waiting for {DEPTH_TOPIC}..."
         self.depth_frames = 0
 
         self.latest_chase_gray = np.zeros((128, 128), dtype=np.uint8)

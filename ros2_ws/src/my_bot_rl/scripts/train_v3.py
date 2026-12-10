@@ -307,6 +307,15 @@ def main():
                 "sr25": round(_sr(pr, 25), 3), "sr100": round(_sr(pr, 100), 3), "n_phase_eps": len(pr),
                 "metrics": {k: round(float(v), 4) for k, v in metrics.items()},
                 "last": summ,
+                # the keys scripts/live_monitor.py reads (v2 names)
+                "curriculum_phase": int(phase), "max_curriculum_phase": 8, "dead_end_prob_pct": 0,
+                "global_episode": int(H["w0_eps"] + H["worker_eps"]), "td3_episode": int(H["w0_eps"]),
+                "phase_ep_count": len(pr), "current_start_idx": 0, "current_num_dead_ends": 0,
+                "controller_mode": "TEACHER" if mode.startswith("teacher") else "STUDENT",
+                "controller_detail": ({"teacher_v1": "TEACHER (v1 cave expert)", "teacher_astar": "TEACHER (A* expert)"}
+                                      .get(mode, f"STUDENT v3 stereo (stage {stage()}, it {agent.total_it:,})")),
+                "phase_sr25_pct": round(100.0 * _sr(pr, 25), 1),
+                "phase_sr25_count": int(sum(x["success"] for x in pr[-25:])), "phase_promote_window": 25,
             }
             _atomic_json(STATUS_PATH, status)
             log.info(
