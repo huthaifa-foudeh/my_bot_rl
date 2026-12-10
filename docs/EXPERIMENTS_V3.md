@@ -190,16 +190,22 @@ student copied it. Before the actor started learning, it reached the goal in 5 o
 its teacher clearly, and that is the job of the reinforcement learning. The robot itself is the same as in v2: the
 new camera links have no collision shape and weigh 10 g each.
 
-**Observation: a dip when the actor starts learning.** Success over all student episodes, in 10-minute bins after the
-actor was switched on:
+**Observation: a dip when the actor starts learning, then a fast rise.** All student episodes in phase 1 (w0 without
+noise, the workers with exploration noise), in 10-minute bins after the actor was switched on:
 
-| | before | 0–10 min | 10–20 min | 20–30 min |
-|---|---|---|---|---|
-| reached the goal | 11 / 29 (38 %) | 4 / 28 (14 %) | 7 / 33 (21 %) | 8 / 25 (32 %) |
-| rollovers | 2 | 7 | 4 | 3 |
+| Minutes after the switch | Reached the goal | Rollovers |
+|---|---|---|
+| before | 11 / 29 (38 %) | 2 |
+| 0–10 | 4 / 28 (14 %) | 7 |
+| 10–20 | 7 / 33 (21 %) | 4 |
+| 20–30 | 8 / 25 (32 %) | 3 |
+| 30–40 | 23 / 32 (72 %) | 0 |
+| 40–50 | 34 / 37 (92 %) | 0 |
+| 50–60 | 28 / 36 (78 %) | 0 |
+| 60–66 | 21 / 24 (88 %) | 0 |
 
 On the teacher rows, the BC error jumped from 0.0047 to 0.029 in the first learner episode, then fell back to
-0.005–0.008. The review predicted such a dip (`REVIEW.md`, 2.3).
+0.005–0.008. The review predicted such a dip (`REVIEW.md`, 2.3). We looked for its cause while it was happening:
 
 - **Hypothesis 1: Adam's memory of the BC phase.** The actor's optimizer keeps running averages of the squared
   gradients from BC, where the gradients are small. When the larger RL gradients arrive, the first steps would be
@@ -224,16 +230,24 @@ On the teacher rows, the BC error jumped from 0.0047 to 0.029 in the first learn
   smaller, so the critic sees the new behaviour while it appears gradually, instead of after a jump.
 - **Hypothesis 2: on its own states, the student is held near the teacher only indirectly.** In all three variants,
   the policy settled at the same distance from BC, so the RL term has its own optimum. The BC term only acts on the
-  teacher's states, and it fades as student data dilutes the 24 teacher episodes. v2 did not run its first phases like this (`scripts/train.py`,
-  `compute_phase_schedules`). In phase 1 it used DAgger: the v1 teacher, which needs only the LiDAR and the goal,
-  labelled the student's own states, with a weight going from 0.60 to 0.20. On top of that, a third of the worker
-  episodes were driven by the teacher. Phase 2 used the same with less weight, and phases 3–5 used A* teacher episodes.
-  The v3 specification keeps only the 12-episode warm-up and the A* teacher of stage 4.
-  **Decision:** we keep the specification as it is for now, because the success rate was recovering in the third
-  bin. If stage 1 is still at the teacher's level after about two hours of reinforcement learning, the next step is
-  v2's DAgger for phases 1–2.
+  teacher's states, and it fades as student data dilutes the 24 teacher episodes. v2 did not run its first phases
+  like this (`scripts/train.py`, `compute_phase_schedules`). In phase 1 it used DAgger: the v1 teacher, which needs
+  only the LiDAR and the goal, labelled the student's own states, with a weight going from 0.60 to 0.20. On top of
+  that, a third of the worker episodes were driven by the teacher. Phase 2 used the same with less weight, and phases
+  3–5 used A* teacher episodes. The v3 specification keeps only the 12-episode warm-up and the A* teacher of stage 4.
+  **Decision:** we kept the specification as it is, because the success rate was recovering in the third bin, and
+  set a limit: if stage 1 was still at the teacher's level after about two hours of reinforcement learning, we would
+  add v2's DAgger for phases 1–2. **Result:** it was not needed (next paragraph).
 
-*In progress: the curriculum and the success rates will be added here.*
+**Result: phase 1 passed, and the student beat its teacher.** From 30 minutes after the switch, the success rate
+stayed between 72 % and 92 %, with no rollover. Phase 1 passed the stage-1 gate (SR25 ≥ 80 % and at most 2 % rollovers
+over the last 50 episodes) at 17:50, at w0 episode 73 with SR25 = 88 %. That was 66 minutes after the actor started
+learning and 87 minutes after the start of the run. The student now reaches the goal in about 66 steps, where the
+teacher needed about 100, and the teacher reached it in only 42 % of its episodes. So the dip after the switch was
+temporary, and the reinforcement learning did what the specification expects of it. In the same time, the critic's Q
+values rose from about 0.3 to about 4: it learned what reaching the goal is worth.
+
+*In progress: phase 2 and the following phases will be added here.*
 
 ## 6. Reproducing
 
