@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# v3 (stereo) parallel training: learner w0 + NUM_WORKERS rollout workers, each with its own headless Gazebo
+# v3 (stereo) parallel training: learner w0 + NUM_WORKERS rollout workers, each with its own headless Gazebo.
+# Stop with Ctrl+C in a terminal, or `kill -TERM <pid of this script>` when it was started detached (a detached
+# script ignores SIGINT); either way the learner saves the agent and the replay buffer first.
 # (GZ_PARTITION rl_v3_wN, ROS_DOMAIN_ID 80+N). Every process runs a few episodes and exits; the loops below recycle
 # Gazebo and restart it, and the learner resumes from $MY_BOT_RL_CKPT_DIR_V3 (default: checkpoints/v3).
 # Env options: NUM_WORKERS (default 3), W0_EPISODES (25 per cycle), WORKER_EPISODES (5 per cycle),
@@ -56,9 +58,11 @@ cleanup() {
     touch "$STOP_FLAG"
     echo "Stopping v3 training (the learner saves the agent + replay, up to ~90 s)..."
     for p in "${PIDS[@]}"; do kill -KILL "$p" 2>/dev/null || true; done
-    signal_partitions INT "train_v3.py"
+    # SIGTERM, not SIGINT: processes started from a detached shell inherit SIGINT as ignored.
+    # train_v3.py turns SIGTERM into its normal end (save agent + replay).
+    signal_partitions TERM "train_v3.py"
     for _ in $(seq 1 90); do partition_alive "train_v3.py" || break; sleep 1; done
-    signal_partitions INT
+    signal_partitions TERM
     for _ in $(seq 1 10); do partition_alive || break; sleep 1; done
     signal_partitions KILL
     echo "v3 training stopped."

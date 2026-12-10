@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import random
+import signal
 import threading
 import time
 
@@ -70,6 +71,17 @@ def main():
     t_start = time.time()
 
     rclpy.init()
+
+    def _stop_signal(signum, frame):
+        # one request is enough, and the save in `finally` must not be interrupted by a second one
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        raise KeyboardInterrupt
+
+    # Detached launchers start this process with SIGINT ignored, and rclpy's own handlers would only shut ROS down:
+    # SIGINT and SIGTERM both end the run through `finally`, which saves the agent and the replay buffer.
+    signal.signal(signal.SIGINT, _stop_signal)
+    signal.signal(signal.SIGTERM, _stop_signal)
     env = GazeboStereoNavEnvV3(max_steps_per_ep=args.max_steps, stereo_threads=0)
     log = env.get_logger()
     agent = TD3AgentV3(lr_actor=args.lr_actor, lr_critic=args.lr_critic, device="cuda")
