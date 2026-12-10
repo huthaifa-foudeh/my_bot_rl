@@ -339,5 +339,5 @@ python3 tools/stereo_check/norm_invariance.py                          # section
 
 The runs behind this review are in `review_results/`:
 - `result_<variant>.json`: per-epoch history and test metrics;
-- `check_<variant>.log`: training log;
+- `train_<variant>.txt`: training log;
 - `model_<variant>.pt`: trained weights of `Variant("<variant>")` in `stage0_check.py`.

@@ -1,0 +1,57 @@
+spec variant == model_v3.StereoDepthEstimator: max |dD| 1.19e-07, params 96001 vs 96001, unmatched keys []
+variant linear: 96001 params, 20000 train pairs, 312 steps/epoch, 40 epochs
+ep  1 loss 4.3134 |g| med 3.259 max 18.9 nonfinite 0 tau 2.40 | val EPE 2.494 (D_hat 3.174) fgMAE 24.3 cm expZ 0.1208 dead 0.000 | 0.5 min
+ep  2 loss 2.6766 |g| med 11.751 max 48.3 nonfinite 0 tau 3.80 | val EPE 1.579 (D_hat 2.611) fgMAE 20.0 cm expZ 0.0749 dead 0.000 | 0.9 min
+ep  3 loss 2.1254 |g| med 11.661 max 42.5 nonfinite 0 tau 5.20 | val EPE 1.297 (D_hat 2.309) fgMAE 16.5 cm expZ 0.0578 dead 0.000 | 1.3 min
+ep  4 loss 1.8269 |g| med 11.313 max 37.2 nonfinite 0 tau 6.60 | val EPE 1.232 (D_hat 2.147) fgMAE 16.2 cm expZ 0.0539 dead 0.000 | 1.7 min
+ep  5 loss 1.6490 |g| med 11.057 max 39.0 nonfinite 0 tau 8.00 | val EPE 1.027 (D_hat 1.965) fgMAE 12.4 cm expZ 0.0438 dead 0.000 | 2.1 min
+ep  6 loss 1.5294 |g| med 9.801 max 34.1 nonfinite 0 tau 8.00 | val EPE 0.982 (D_hat 1.968) fgMAE 12.0 cm expZ 0.0414 dead 0.000 | 2.5 min
+ep  7 loss 1.4763 |g| med 10.320 max 40.4 nonfinite 0 tau 8.00 | val EPE 0.951 (D_hat 1.965) fgMAE 11.8 cm expZ 0.0401 dead 0.000 | 2.9 min
+ep  8 loss 1.4269 |g| med 9.305 max 28.1 nonfinite 0 tau 8.00 | val EPE 0.879 (D_hat 1.935) fgMAE 10.1 cm expZ 0.0359 dead 0.000 | 3.3 min
+ep  9 loss 1.3991 |g| med 10.795 max 31.8 nonfinite 0 tau 8.00 | val EPE 0.869 (D_hat 1.930) fgMAE 10.3 cm expZ 0.0358 dead 0.000 | 3.7 min
+ep 10 loss 1.3680 |g| med 10.028 max 30.1 nonfinite 0 tau 8.00 | val EPE 0.840 (D_hat 1.927) fgMAE 10.0 cm expZ 0.0348 dead 0.000 | 4.1 min
+ep 11 loss 1.3391 |g| med 9.301 max 34.5 nonfinite 0 tau 8.00 | val EPE 0.837 (D_hat 1.924) fgMAE 9.6 cm expZ 0.0337 dead 0.000 | 4.5 min
+ep 12 loss 1.3255 |g| med 9.198 max 33.9 nonfinite 0 tau 8.00 | val EPE 0.817 (D_hat 1.924) fgMAE 9.5 cm expZ 0.0335 dead 0.000 | 4.9 min
+ep 13 loss 1.3060 |g| med 8.921 max 24.4 nonfinite 0 tau 8.00 | val EPE 0.809 (D_hat 1.921) fgMAE 9.6 cm expZ 0.0332 dead 0.000 | 5.3 min
+ep 14 loss 1.2906 |g| med 9.309 max 31.9 nonfinite 0 tau 8.00 | val EPE 0.775 (D_hat 1.908) fgMAE 8.8 cm expZ 0.0313 dead 0.000 | 5.7 min
+ep 15 loss 1.2860 |g| med 9.780 max 35.3 nonfinite 0 tau 8.00 | val EPE 0.767 (D_hat 1.904) fgMAE 8.7 cm expZ 0.0312 dead 0.000 | 6.1 min
+ep 16 loss 1.2630 |g| med 8.964 max 28.2 nonfinite 0 tau 8.00 | val EPE 0.766 (D_hat 1.899) fgMAE 8.7 cm expZ 0.0310 dead 0.000 | 6.5 min
+ep 17 loss 1.2568 |g| med 9.455 max 24.1 nonfinite 0 tau 8.00 | val EPE 0.799 (D_hat 1.921) fgMAE 9.5 cm expZ 0.0327 dead 0.000 | 6.9 min
+ep 18 loss 1.2496 |g| med 9.169 max 34.2 nonfinite 0 tau 8.00 | val EPE 0.769 (D_hat 1.903) fgMAE 8.9 cm expZ 0.0312 dead 0.000 | 7.3 min
+ep 19 loss 1.2353 |g| med 9.315 max 24.1 nonfinite 0 tau 8.00 | val EPE 0.756 (D_hat 1.900) fgMAE 8.7 cm expZ 0.0308 dead 0.000 | 7.7 min
+ep 20 loss 1.2314 |g| med 9.570 max 26.8 nonfinite 0 tau 8.00 | val EPE 0.737 (D_hat 1.891) fgMAE 8.3 cm expZ 0.0297 dead 0.000 | 8.1 min
+ep 21 loss 1.2263 |g| med 9.546 max 32.2 nonfinite 0 tau 8.00 | val EPE 0.735 (D_hat 1.889) fgMAE 8.2 cm expZ 0.0294 dead 0.000 | 8.5 min
+ep 22 loss 1.2147 |g| med 9.017 max 27.9 nonfinite 0 tau 8.00 | val EPE 0.734 (D_hat 1.898) fgMAE 8.4 cm expZ 0.0298 dead 0.000 | 8.9 min
+ep 23 loss 1.2061 |g| med 8.689 max 29.3 nonfinite 0 tau 8.00 | val EPE 0.740 (D_hat 1.897) fgMAE 8.6 cm expZ 0.0301 dead 0.000 | 9.3 min
+ep 24 loss 1.1971 |g| med 9.167 max 25.9 nonfinite 0 tau 8.00 | val EPE 0.748 (D_hat 1.904) fgMAE 8.8 cm expZ 0.0306 dead 0.000 | 9.7 min
+ep 25 loss 1.1989 |g| med 9.877 max 24.7 nonfinite 0 tau 8.00 | val EPE 0.740 (D_hat 1.896) fgMAE 8.7 cm expZ 0.0302 dead 0.000 | 10.1 min
+ep 26 loss 1.1905 |g| med 9.402 max 26.2 nonfinite 0 tau 8.00 | val EPE 0.725 (D_hat 1.883) fgMAE 8.3 cm expZ 0.0293 dead 0.000 | 10.5 min
+ep 27 loss 1.1832 |g| med 9.151 max 23.9 nonfinite 0 tau 8.00 | val EPE 0.715 (D_hat 1.881) fgMAE 8.1 cm expZ 0.0289 dead 0.000 | 10.9 min
+ep 28 loss 1.1821 |g| med 8.699 max 26.8 nonfinite 0 tau 8.00 | val EPE 0.708 (D_hat 1.874) fgMAE 7.9 cm expZ 0.0284 dead 0.000 | 11.3 min
+ep 29 loss 1.1765 |g| med 8.414 max 37.0 nonfinite 0 tau 8.00 | val EPE 0.699 (D_hat 1.871) fgMAE 8.0 cm expZ 0.0284 dead 0.000 | 11.7 min
+ep 30 loss 1.1711 |g| med 8.655 max 33.8 nonfinite 0 tau 8.00 | val EPE 0.698 (D_hat 1.867) fgMAE 8.0 cm expZ 0.0284 dead 0.000 | 12.1 min
+ep 31 loss 1.1709 |g| med 8.420 max 23.2 nonfinite 0 tau 8.00 | val EPE 0.717 (D_hat 1.878) fgMAE 8.4 cm expZ 0.0293 dead 0.000 | 12.5 min
+ep 32 loss 1.1646 |g| med 7.997 max 24.3 nonfinite 0 tau 8.00 | val EPE 0.701 (D_hat 1.871) fgMAE 8.1 cm expZ 0.0287 dead 0.000 | 12.9 min
+ep 33 loss 1.1588 |g| med 8.164 max 26.2 nonfinite 0 tau 8.00 | val EPE 0.708 (D_hat 1.873) fgMAE 8.2 cm expZ 0.0289 dead 0.000 | 13.3 min
+ep 34 loss 1.1589 |g| med 8.070 max 23.5 nonfinite 0 tau 8.00 | val EPE 0.695 (D_hat 1.870) fgMAE 8.0 cm expZ 0.0284 dead 0.000 | 13.7 min
+ep 35 loss 1.1578 |g| med 8.136 max 21.9 nonfinite 0 tau 8.00 | val EPE 0.697 (D_hat 1.872) fgMAE 8.0 cm expZ 0.0284 dead 0.000 | 14.1 min
+ep 36 loss 1.1546 |g| med 6.986 max 22.1 nonfinite 0 tau 8.00 | val EPE 0.702 (D_hat 1.872) fgMAE 8.2 cm expZ 0.0288 dead 0.000 | 14.5 min
+ep 37 loss 1.1576 |g| med 6.979 max 18.1 nonfinite 0 tau 8.00 | val EPE 0.693 (D_hat 1.866) fgMAE 8.0 cm expZ 0.0283 dead 0.000 | 14.9 min
+ep 38 loss 1.1488 |g| med 6.992 max 23.5 nonfinite 0 tau 8.00 | val EPE 0.694 (D_hat 1.869) fgMAE 8.0 cm expZ 0.0284 dead 0.000 | 15.3 min
+ep 39 loss 1.1501 |g| med 6.670 max 18.5 nonfinite 0 tau 8.00 | val EPE 0.692 (D_hat 1.866) fgMAE 7.9 cm expZ 0.0282 dead 0.000 | 15.7 min
+ep 40 loss 1.1544 |g| med 6.737 max 21.1 nonfinite 0 tau 8.00 | val EPE 0.692 (D_hat 1.866) fgMAE 7.9 cm expZ 0.0282 dead 0.000 | 16.1 min
+TEST {
+ "EPE_px": 0.6903259004940174,
+ "EPE_dhat_px": 1.8553091670153121,
+ "outlier_gt3px": 0.05817862070701682,
+ "outlier_gt0.75px(=3px full-res)": 0.20683580661750867,
+ "expZ_MAE": 0.02804822266821439,
+ "fgMAE_m(Z<=2)": 0.07972192632392051,
+ "dead_feature_frac": 0.0,
+ "median_rel_err": 0.04760459437966347,
+ "MAE_m[0.24,0.6)": 0.04678293382961525,
+ "MAE_m[0.6,1.2)": 0.09495656370922273,
+ "MAE_m[1.2,2.0)": 0.1977111120060793,
+ "MAE_m[2.0,10.0)": 0.8619467920165884
+}
+latency 1.09 ms  GATE {"a_fgMAE<=0.045m": false, "b_EPE<=0.35px": false, "b_outlier3px<=4%": false, "c_expZ_MAE<=0.025": false, "d_latency<=2.5ms(fp32,1660Ti)": true}
