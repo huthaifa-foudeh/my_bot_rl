@@ -56,9 +56,10 @@ def main():
     ap.add_argument("--student-warmup", type=int, default=int(os.environ.get("MY_BOT_RL_V3_STUDENT_WARMUP", "3000")))
     ap.add_argument("--actor-ramp", type=int, default=int(os.environ.get("MY_BOT_RL_V3_ACTOR_RAMP", "1000")),
                     help="actor updates over which the actor LR ramps up after BC (fresh Adam moments); 0 = off")
-    ap.add_argument("--stage3-teacher", type=int, default=int(os.environ.get("MY_BOT_RL_V3_STAGE3_TEACHER", "1")),
+    ap.add_argument("--stage3-teacher", type=int, default=int(os.environ.get("MY_BOT_RL_V3_STAGE3_TEACHER", "0")),
                     help="1 = the workers also run A* teacher episodes in stage 3, at the stage-4 share on the current "
-                         "phase's SR100 (as v2's demos in phases 3-5); 0 = the spec (no teacher in stage 3)")
+                         "phase's SR100 (as v2's demos in phases 3-5); 0 = the spec (no teacher in stage 3). Tried in "
+                         "phase 4 for 3 h without effect (EXPERIMENTS_V3.md 5.2), so off by default")
     ap.add_argument("--replay-capacity", type=int, default=66_000)
     ap.add_argument("--lr-actor", type=float, default=float(os.environ.get("MY_BOT_RL_LR_ACTOR", "1e-4")))
     ap.add_argument("--lr-critic", type=float, default=float(os.environ.get("MY_BOT_RL_LR_CRITIC", "3e-4")))

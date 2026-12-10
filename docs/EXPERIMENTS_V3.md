@@ -78,9 +78,10 @@ The specification names some parts without defining them. Our definitions:
 - **Stage mapping.** The specification's curriculum has a stage (S-curves) that our courses do not have. Our phases
   1–2 (caves) are its stage 1, phases 3–7 its stage 3, and stage 4 trains on phases 5–8 in balance with an A* teacher
   in 20 % of the episodes, decreasing as success rises.
-- **A teacher in stage 3 (our deviation, added during the run).** The specification has no teacher in stage 3. After
-  phase 4 stayed at 40 % for 3.5 hours (section 5.2), we let the stage-4 teacher run in stage 3 too, with the same
-  formula on the current phase's SR100 (`--stage3-teacher 1`, the default since then; `0` gives the specification).
+- **A teacher in stage 3 (tried during the run, then turned off).** The specification has no teacher in stage 3.
+  After phase 4 stayed at 40 % for 3.5 hours (section 5.2), we let the stage-4 teacher run in stage 3 too, with the
+  same formula on the current phase's SR100 (`--stage3-teacher 1`). It did not help in 3 hours, so the default is
+  `0`, the specification; the option stays.
 
 ### 3.3 Reward and episode end
 
@@ -291,7 +292,33 @@ specification, but it only uses the specification's own stage-4 mechanism:
 v2 did the same in its maze phases 3–5, with 20–30 % teacher episodes. The code changes are in
 `agent/v3_common.py` (`teacher_freq`, `worker_mode`), `scripts/train_v3.py` and `scripts/worker_v3.py`.
 
-*In progress: the effect of the teacher on phase 4, and the following phases, will be added here.*
+**Result: the teacher at this share did not help.** The teacher ran from 23:47. It reached the goal in 30 of its 45
+episodes (67 %), much more often than the student. But w0 reached the goal in 39 % of its episodes after the teacher
+came on and in 38 % before. The noisy workers fell from 45 % to 37 %, with the same mix of routes (mean path 10.8 m
+before, 11.0 m after); the drop was on the long routes (10–12 m: 42 % → 30 %). At this share, teacher rows were
+about 10 % of the replay, and the actor sees them only through the BC term. At 02:35 we turned the teacher off again
+(the default of `--stage3-teacher` is back to 0, the specification).
+
+**Where the student fails.** Each episode logs its course before it starts, so we paired 1,512 phase-4 episodes with
+their courses:
+
+| Path length to the goal | < 8 m | 8–10 m | 10–12 m | 12–14 m | ≥ 14 m |
+|---|---|---|---|---|---|
+| w0 | 84 % (25) | 51 % (154) | 34 % (155) | 16 % (58) | 12 % (48) |
+| workers | 88 % (50) | 59 % (354) | 38 % (343) | 22 % (153) | 14 % (127) |
+| A* teacher | 3 / 3 | 61 % (18) | 81 % (16) | 1 / 3 | 2 / 5 |
+
+The number of dead ends matters much less (w0: 39–42 % with 0–2 dead-end nodes, 28–32 % with 3 or more). 824 of the
+864 student failures were novelty cuts. These fire only after 90 steps without a new cell or progress along the path,
+in a cell visited at least 3 times, so the robot was circling in places it had already been. 95 % of the failures
+ended more than 2 m from the goal: on average the robot got from 7.8 m to 5.8 m and then circled. So the student
+handles short routes and fails on routes that need a long detour.
+
+The review predicted this limit (`REVIEW.md`, section 5): four steps of truncated BPTT (1.2 s) cannot teach a memory
+that lasts several seconds. It suggested longer training sequences or explicit memory features (visit counts) if this
+mattered, and in phase 4 it does.
+
+*In progress: the next step for phase 4, and the following phases, will be added here.*
 
 ## 6. Reproducing
 
