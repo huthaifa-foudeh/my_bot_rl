@@ -57,12 +57,7 @@ def main():
                     log.warn(f"actor reload failed ({exc})")
             stage4 = bool(st.get("stage4", False))
             phase = v3.next_balanced_phase(wid, rng) if stage4 else int(st.get("phase", 1))
-            if last_mtime == 0.0 or st.get("teacher_mode") == "warmup":
-                mode = "teacher_v1" if phase <= 2 else "teacher_astar"
-            elif stage4 and rng.random() < float(st.get("teacher_freq", 0.0)):
-                mode = "teacher_astar"
-            else:
-                mode = "student"
+            mode = v3.worker_mode(st, phase, have_actor=last_mtime > 0.0, u=rng.random())
             ep, summ = v3.run_episode(
                 env, policy, phase, mode, noise=noise, max_h=rng.uniform(0.08, 0.18),
                 teacher_noise=(0.0 if ep_i % 3 == 0 else 0.12), astar_teacher=astar)

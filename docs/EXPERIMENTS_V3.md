@@ -78,6 +78,9 @@ The specification names some parts without defining them. Our definitions:
 - **Stage mapping.** The specification's curriculum has a stage (S-curves) that our courses do not have. Our phases
   1–2 (caves) are its stage 1, phases 3–7 its stage 3, and stage 4 trains on phases 5–8 in balance with an A* teacher
   in 20 % of the episodes, decreasing as success rises.
+- **A teacher in stage 3 (our deviation, added during the run).** The specification has no teacher in stage 3. After
+  phase 4 stayed at 40 % for 3.5 hours (section 5.2), we let the stage-4 teacher run in stage 3 too, with the same
+  formula on the current phase's SR100 (`--stage3-teacher 1`, the default since then; `0` gives the specification).
 
 ### 3.3 Reward and episode end
 
@@ -269,7 +272,26 @@ actor learns from reinforcement learning only, as the specification intends for 
 
 The actor of every passed phase is kept in git (`checkpoints/v3/actor_phaseN_passed.pt`, 8.5 MB each).
 
-*In progress: phase 4 and the following phases will be added here.*
+**Phase 4: a plateau at 40 %.** After its first 20 episodes, the student reached about 40 % in phase 4 and stayed
+there. Over 244 w0 episodes (3.5 hours, 19:55–23:31), every block of 20 episodes reached the goal 7 to 9 times, the
+noisy workers reached it in 46 % of 598 episodes, and SR100 ended at 38 %, below the gate of 50 %. Most failures were
+novelty cuts again (137 of the 150 failures on w0: stuck or circling), and 13 were rollovers. The critic followed the
+lower returns: its mean Q fell from about +3 at the start of the phase to about 0 and stayed there, while its loss
+stayed between 0.12 and 0.32, so it did not diverge.
+
+**Change: the A* teacher in stage 3.** We had set the rule in advance: if SR100 was still below 45 % at 23:30 with
+no rise, we would add a teacher. At 23:32 we turned on the A* teacher in stage 3. This is a deviation from the
+specification, but it only uses the specification's own stage-4 mechanism:
+
+- The workers let the A* teacher drive 20 % × clip(1 − SR100 / 0.70, 0, 1) of their episodes, with the SR100 of the
+  current phase: about 9 % at 38 %, and none from 70 % on.
+- Teacher episodes never enter the TD loss. The actor imitates them through the BC term on teacher rows (λbc = 0.25).
+- w0 stays a pure student, so the promotion gate still measures the student alone.
+
+v2 did the same in its maze phases 3–5, with 20–30 % teacher episodes. The code changes are in
+`agent/v3_common.py` (`teacher_freq`, `worker_mode`), `scripts/train_v3.py` and `scripts/worker_v3.py`.
+
+*In progress: the effect of the teacher on phase 4, and the following phases, will be added here.*
 
 ## 6. Reproducing
 

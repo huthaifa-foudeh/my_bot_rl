@@ -56,6 +56,9 @@ def main():
     ap.add_argument("--student-warmup", type=int, default=int(os.environ.get("MY_BOT_RL_V3_STUDENT_WARMUP", "3000")))
     ap.add_argument("--actor-ramp", type=int, default=int(os.environ.get("MY_BOT_RL_V3_ACTOR_RAMP", "1000")),
                     help="actor updates over which the actor LR ramps up after BC (fresh Adam moments); 0 = off")
+    ap.add_argument("--stage3-teacher", type=int, default=int(os.environ.get("MY_BOT_RL_V3_STAGE3_TEACHER", "1")),
+                    help="1 = the workers also run A* teacher episodes in stage 3, at the stage-4 share on the current "
+                         "phase's SR100 (as v2's demos in phases 3-5); 0 = the spec (no teacher in stage 3)")
     ap.add_argument("--replay-capacity", type=int, default=66_000)
     ap.add_argument("--lr-actor", type=float, default=float(os.environ.get("MY_BOT_RL_LR_ACTOR", "1e-4")))
     ap.add_argument("--lr-critic", type=float, default=float(os.environ.get("MY_BOT_RL_LR_CRITIC", "3e-4")))
@@ -130,13 +133,18 @@ def main():
         if s == 4:
             agent.set_lrs(lr_actor=v3.stage4_lr_actor(int(H["stage4_eps"])), lr_critic=1e-4)
 
+    pub = {"teacher_freq": 0.0}
+
     def publish_state():
-        s4 = bool(H["stage4"])
-        mean_sr = float(np.mean([_sr(H["stage4_results"][str(p)], 100) for p in v3.STAGE4_PHASES])) if s4 else 0.0
+        s = stage()
+        sr100 = (float(np.mean([_sr(H["stage4_results"][str(p)], 100) for p in v3.STAGE4_PHASES])) if s == 4
+                 else _sr(H["phase_results"], 100))
+        freq = v3.teacher_freq(s, sr100, bool(args.stage3_teacher)) if H["bc_done"] else 0.0
+        pub["teacher_freq"] = freq
         v3.write_state({
-            "phase": int(H["phase"]), "stage4": s4,
-            "teacher_mode": "warmup" if not H["bc_done"] else ("stage4" if s4 else "off"),
-            "teacher_freq": v3.stage4_teacher_freq(mean_sr) if s4 else 0.0,
+            "phase": int(H["phase"]), "stage4": s == 4,
+            "teacher_mode": "warmup" if not H["bc_done"] else (f"stage{s}" if s == 4 or freq > 0 else "off"),
+            "teacher_freq": freq,
             "time": time.strftime("%H:%M:%S"),
         })
 
@@ -306,7 +314,8 @@ def main():
                         publish_state()
             if s4:
                 apply_stage_settings()
-                publish_state()
+            if s4 or (args.stage3_teacher and stage() == 3):
+                publish_state()                                 # the teacher share follows the SR100
 
             # ---------------- saving and logging
             if H["bc_done"] and ep_local % 2 == 0:
@@ -335,6 +344,7 @@ def main():
                                       .get(mode, f"STUDENT v3 stereo (stage {stage()}, it {agent.total_it:,})")),
                 "phase_sr25_pct": round(100.0 * _sr(pr, 25), 1),
                 "phase_sr25_count": int(sum(x["success"] for x in pr[-25:])), "phase_promote_window": 25,
+                "teacher_enabled": pub["teacher_freq"] > 0.0, "teacher_freq_pct": round(100.0 * pub["teacher_freq"], 1),
             }
             _atomic_json(STATUS_PATH, status)
             log.info(
@@ -343,7 +353,9 @@ def main():
                 f"ret={summ['return']:+.2f} wall={summ['wall_s']:.0f}s | SR25={_sr(pr, 25) * 100:.0f}% "
                 f"SR100={_sr(pr, 100) * 100:.0f}% ({len(pr)}) | buf={replay.count_valid():,} "
                 f"(stud {replay.count_student():,}) w_eps={H['worker_eps']} it={agent.total_it} "
-                f"actor={'on' if H['actor_enabled'] else 'off'} | L_Q={metrics.get('critic_loss', 0):.3f} "
+                f"actor={'on' if H['actor_enabled'] else 'off'}"
+                + (f" teacher={100 * pub['teacher_freq']:.0f}%" if pub["teacher_freq"] > 0 else "")
+                + f" | L_Q={metrics.get('critic_loss', 0):.3f} "
                 f"Q={metrics.get('q1_mean', 0):+.2f} L_A={metrics.get('actor_loss', 0):+.3f} "
                 f"BC={metrics.get('bc_loss', 0):.4f} aux={metrics.get('mem_aux_loss', 0):.4f} "
                 f"geo={metrics.get('mem_geo_loss', 0):.3f} stereo={env.stereo_ms:.0f}ms"

@@ -8,11 +8,14 @@ later stages, the 20% actor-only LiDAR dropout, starts with the mazes):
   stage 1  P1-P2   12 teacher episodes (v1 heuristic teacher, whole-episode is_teacher) -> 2,000 BC steps ->
                    student episodes with critic-only updates (review 2.3) -> TD3. wP = 0.50.
                    Promotion: SR25 >= 80% and rollovers <= 2% (last 50 episodes).
-  stage 3  P3-P7   pure RL, geodesic shaping in the env, LiDAR dropout 0.20. Promotion: SR100 >= 50% per phase.
+  stage 3  P3-P7   RL, geodesic shaping in the env, LiDAR dropout 0.20. Promotion: SR100 >= 50% per phase.
+                   The spec has no teacher here; with --stage3-teacher 1 (a v3 deviation, as v2's A* demos in phases
+                   3-5) the workers also run A* teacher episodes, at the stage-4 share on the current phase's SR100.
   stage 4  P5-P8   balanced phases (per-worker shuffled bags, persisted), A* teacher episodes at
                    20% * clip(1 - SR100 / 0.70, 0, 1), proportional BC 0.25, wP = 0.40, lr_actor 1e-5 -> 3e-6.
 
 Success rates count w0's deterministic student episodes only (as v2); workers add exploration noise.
+Teacher episodes never enter the TD loss; the actor imitates them through the BC term on teacher rows.
 """
 
 import glob
@@ -48,6 +51,24 @@ def w_prox(stage: int) -> float:
 
 def stage4_teacher_freq(sr100: float) -> float:
     return 0.20 * float(np.clip(1.0 - sr100 / 0.70, 0.0, 1.0))
+
+
+def teacher_freq(stage: int, sr100: float, stage3_teacher: bool) -> float:
+    """Share of the worker episodes the A* teacher drives after the warm-up: in stage 4 (spec), and in stage 3 only
+    when stage3_teacher is on, with the same formula. 0 = no teacher."""
+    if stage == 4 or (stage == 3 and stage3_teacher):
+        return stage4_teacher_freq(sr100)
+    return 0.0
+
+
+def worker_mode(state: dict, phase: int, have_actor: bool, u: float) -> str:
+    """Mode of a worker episode: the warm-up teacher until the learner's first actor file, then the A* teacher with
+    the share the learner publishes (0 unless a teacher stage is on), else the student. u is a U(0, 1) draw."""
+    if not have_actor or state.get("teacher_mode") == "warmup":
+        return "teacher_v1" if phase <= 2 else "teacher_astar"
+    if u < float(state.get("teacher_freq", 0.0)):
+        return "teacher_astar"
+    return "student"
 
 
 def stage4_lr_actor(stage4_eps: int, span: int = 2000) -> float:
