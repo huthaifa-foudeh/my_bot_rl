@@ -4,7 +4,7 @@
   <name>my_bot_rl</name>
   <version>0.2.0</version>
   <description>v2 96-token multimodal recurrent-memory transformer TD3 navigation policy on 3D Perlin maze terrain</description>
-  <maintainer email="wesam@example.invalid">Wesam</maintainer>
+  <maintainer email="90150953+huthaifa-foudeh@users.noreply.github.com">Huthaifa Foudeh</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

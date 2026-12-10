@@ -13,7 +13,7 @@ Everything ran inside WSL2. Full command output is kept outside the repo in `~/s
 | CPU / RAM | AMD Ryzen 5 5600, 12 threads / 19 GiB visible to WSL |
 | GPU | NVIDIA GeForce GTX 1660 Ti, 6 GB, Windows driver 610.88 (seen in WSL through `/usr/lib/wsl/lib`) |
 | Disk | WSL virtual disk 1007 GB, 934 GB free after the install |
-| Repo | `/home/saadctl/my_bot_rl` (`\\wsl$\Ubuntu-24.04\home\saadctl\my_bot_rl`), branch `main` at `b466a1c` |
+| Repo | `/home/saadctl/my_bot_rl` (`\\wsl$\Ubuntu-24.04\home\saadctl\my_bot_rl`), branch `main` at `9f7bc17` (was `b466a1c` before the 2026-12-10 author rewrite) |
 
 ## 1. ROS 2 Jazzy + Gazebo Harmonic (apt)
 

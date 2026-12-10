@@ -3,7 +3,12 @@
 The repository is ready to push. Before making it public under your own account:
 
 ## 1. Put your name on the history (once, before the first push)
-Commits currently use the placeholder author `Wesam <wesam@example.invalid>`.
+**Done on 2026-12-10.** Every commit except the first one (`12f1636`, v1, kept as Wesam's) is authored by
+`Huthaifa Foudeh <90150953+huthaifa-foudeh@users.noreply.github.com>`, the `v2.0` tag was moved to the rewritten
+commit, all branches were force-pushed, and the `package.xml` maintainers carry the same name. A bundle of the history
+before the rewrite is in `~/my_bot_rl_history_before_reauthor_2026-12-10.bundle` on Saad.
+
+The script used to be the way to do it (it rewrites every commit, the first one too):
 ```bash
 tools/repo/set_git_author.sh "Your Full Name" "you@users.noreply.github.com"
 git commit -am "Set package maintainer"
