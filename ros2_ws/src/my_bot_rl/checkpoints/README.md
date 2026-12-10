@@ -13,6 +13,16 @@ Six checkpoints are stored in git (~96 MB each):
 
 See [`docs/EXPERIMENTS.md`](../../../../docs/EXPERIMENTS.md) for runs A and B.
 
+v3 (branch `stereo-mlp`, two cameras) keeps its files in `v3/`; these are in git:
+
+| file | what |
+|---|---|
+| `v3/stereo_v3.pt` (+ `stereo_v3_report.json`) | the frozen stereo network (Stage 0) and its test report |
+| `v3/actor_phaseN_passed.pt` | the v3 actor when phase N passed (actor only, 8.5 MB; loads with `RolloutPolicyV3.load_checkpoint`) |
+
+See [`docs/EXPERIMENTS_V3.md`](../../../../docs/EXPERIMENTS_V3.md). The full v3 snapshots (`v3/phaseN_passed.pt`,
+`v3/latest.pt`, 75 MB with critic and optimisers) and `v3/replay_v3/` stay out of git.
+
 Everything else training writes (other checkpoints, `recent_ring/`, the replay buffer `replay_buffer/*.npy`,
 ~1 GB) stays out of git (see `.gitignore`).
 

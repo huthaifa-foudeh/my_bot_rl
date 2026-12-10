@@ -24,10 +24,12 @@ ros2_ws/src/my_bot_rl/checkpoints/**
 !ros2_ws/src/my_bot_rl/checkpoints/native_v2_phase5_passed_50pct.pt
 !ros2_ws/src/my_bot_rl/checkpoints/native_v2_phase6_passed_50pct.pt
 !ros2_ws/src/my_bot_rl/checkpoints/native_v2_phase7_final.pt
-# v3: the frozen stereo network (Stage 0, 0.5 MB) and its test report; the v3 RL output stays out
+# v3: the frozen stereo network (Stage 0, 0.5 MB) and its test report, and the actor of every passed phase
+# (8.5 MB each, actor_v3.pt format); the rest of the v3 RL output (75 MB snapshots, replay) stays out
 !ros2_ws/src/my_bot_rl/checkpoints/v3/
 !ros2_ws/src/my_bot_rl/checkpoints/v3/stereo_v3.pt
 !ros2_ws/src/my_bot_rl/checkpoints/v3/stereo_v3_report.json
+!ros2_ws/src/my_bot_rl/checkpoints/v3/actor_phase*_passed.pt
 
 # Python
 __pycache__/

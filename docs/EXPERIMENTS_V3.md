@@ -255,12 +255,21 @@ total, in about 72–76 steps per success. The skills of phase 1 carried over al
 |---|---|---|---|---|---|
 | 1 | 17:50 | 66 min of actor updates (87 min of run) | 69 (57 %) | 177 (56 %) | 16 |
 | 2 | 18:34 | 44 min | 50 (86 %) | 119 (84 %) | 1 |
+| 3 | 19:54 | 80 min | 100 (53 %) | 218 (52 %) | 6 |
 
 Phase 1 counts every student episode, including the dip after the switch. From phase 3 on (stage 3: mazes, P3–P7),
 a phase passes at SR100 ≥ 50 %, so it needs at least 100 w0 episodes, and the LiDAR is dropped from 20 % of the
 training rows so that the actor also learns to rely on the stereo depth.
 
-*In progress: phase 3 and the following phases will be added here.*
+**Phase 3 (the first maze, stage 3).** Passed at 19:54, after the minimum of 100 w0 episodes, with SR100 = 53 %.
+v2 used A* teacher episodes in phases 3–5 (20–30 % of the workers' episodes); v3 passed phase 3 without any teacher.
+Most failures were novelty cuts (stuck or circling in the maze), not rollovers. By then the replay buffer had filled
+up (66,000 transitions), so the 24 teacher episodes had been overwritten and the BC term was zero: from here on the
+actor learns from reinforcement learning only, as the specification intends for stage 3.
+
+The actor of every passed phase is kept in git (`checkpoints/v3/actor_phaseN_passed.pt`, 8.5 MB each).
+
+*In progress: phase 4 and the following phases will be added here.*
 
 ## 6. Reproducing
 

@@ -1,7 +1,7 @@
 # Checkpoints
 
-Weights are **not** committed: every actor/critic checkpoint is 95–100 MB (GitHub refuses files over 100 MB),
-and the replay buffers are 0.7–1 GB. Total size: about 2.9 GB for v1 and 3.4 GB compressed for v2.
+Only chosen weights are committed (listed in `ros2_ws/src/my_bot_rl/checkpoints/README.md` and `.gitignore`): every
+v1/v2 actor/critic checkpoint is 95–100 MB (GitHub refuses files over 100 MB), and the replay buffers are 0.7–1 GB. Total size: about 2.9 GB for v1 and 3.4 GB compressed for v2.
 
 **Recommended distribution:** attach the key files to a **GitHub Release** (2 GB per file limit), or use
 Google Drive / Hugging Face Hub. Only a few files are needed to run the project (★). Put them in
@@ -24,6 +24,19 @@ sha256sum -c ../../../../docs/results/v2/CHECKPOINTS_SHA256.txt --ignore-missing
 Each `.pt` holds the actor (and usually critic + targets + optimisers). They load with
 `my_bot_rl.model.transformer.load_compatible_state_dict`. **v1 and v2 checkpoints are not interchangeable**
 (88 vs 96 tokens). Check out `v1.0` to use v1 weights.
+
+## v3 (`stereo-mlp`) — two cameras, in git under `checkpoints/v3/`
+
+| File | What it is |
+|---|---|
+| ★ `v3/stereo_v3.pt` | the frozen stereo network (Stage 0); `stereo_v3_report.json` has its test metrics |
+| `v3/actor_phaseN_passed.pt` | the actor when phase N passed (actor only, 8.5 MB), loads with `RolloutPolicyV3.load_checkpoint` |
+
+The v3 learner also writes `v3/latest.pt` and `v3/phaseN_passed.pt` (75 MB, with critic and optimisers, to resume
+training) and `v3/replay_v3/`; these stay out of git. See [`EXPERIMENTS_V3.md`](EXPERIMENTS_V3.md).
+
+SHA-256: [`results/v3/CHECKPOINTS_SHA256.txt`](results/v3/CHECKPOINTS_SHA256.txt) (run `sha256sum -c` from
+`ros2_ws/src/my_bot_rl/checkpoints`).
 
 ## v2 (`main`) — from `ros2_gazebo_v2_backup_2026-11-28.tar.gz`
 
