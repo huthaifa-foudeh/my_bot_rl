@@ -84,10 +84,14 @@ def tilt_centered_gaussian_16(cos_tilt: float) -> np.ndarray:
     return np.exp(-_RADIAL_D2 / (2.0 * sigma * sigma)).astype(np.float32)
 
 
+REAR_SECTORS = (0, 1, 14, 15)   # rays 0..31 and 224..255: [-180, -135) and [135, 180) deg, behind the robot
+
+
 def lidar_sector_proximity_16(
     lidar_256: np.ndarray,
     body_radius: float = 0.18,
     alpha_rew: float = 14.0,
+    rear_emphasis: bool = False,
 ) -> np.ndarray:
     """
     16-sector bumper-referenced LADAR clearance with uniform 2.5x front-90-deg emphasis.
@@ -113,6 +117,9 @@ def lidar_sector_proximity_16(
 
     # Strictly 2.5x harsher collision/proximity penalty in the 90-deg front cone (sectors 6..9, [-45 deg, +45 deg])
     out[6:10] *= 2.5
+    # v3 (spec invariant 3): the same 2.5x behind the robot, so reversing into a wall costs as much as driving into one
+    if rear_emphasis:
+        out[list(REAR_SECTORS)] *= 2.5
 
     return out.astype(np.float32)
 
@@ -131,11 +138,18 @@ def compute_step_reward(
     curr_geo_dist: float = None,
     is_stalled: bool = False,
     stuck_timeout: bool = False,
+    rear_emphasis: bool = False,
+    goal_shaping: float = 0.0,
 ) -> tuple[np.ndarray, bool, dict]:
     """
     Compute the 48-D decomposed reward vector R_t = [r_goal(16), r_tilt(16), r_prox(16)].
     Uses geodesic shortest-path distance (when provided) for r_goal progress so backing out of
     wall dents / dead ends gives immediate positive reward while policy observations stay 100% mapless!
+
+    v3 options (defaults keep v2 unchanged): rear_emphasis applies the 2.5x proximity weight behind the robot too;
+    goal_shaping is added to every r_goal entry (the v3 env passes 0.35 * delta cos(theta_geo)).
+    info["terminal"] is True only for goal and rollover; a time-out or stuck cut-off ends the episode without being
+    terminal, so a learner can bootstrap through it.
     """
     d_prev = float(prev_goal_dist if prev_geo_dist is None else prev_geo_dist)
     d_curr = float(curr_goal_dist if curr_geo_dist is None else curr_geo_dist)
@@ -143,7 +157,7 @@ def compute_step_reward(
     # 1. Geodesic goal progress toward sharp peak + time step cost + anti-stall penalty
     p_goal_prev = goal_centered_gaussian_16(d_prev)
     p_goal_curr = goal_centered_gaussian_16(d_curr)
-    r_goal = 25.0 * (p_goal_prev - p_goal_curr) - 0.03
+    r_goal = 25.0 * (p_goal_prev - p_goal_curr) - 0.03 + float(goal_shaping)
     if is_stalled:
         r_goal = r_goal - 0.04
 
@@ -153,7 +167,7 @@ def compute_step_reward(
     r_tilt = 2.0 * (p_tilt_curr - p_tilt_prev)
 
     # 3. Bumper-referenced 16-sector LADAR clearance + 2.5x front-90-deg emphasis
-    r_prox = lidar_sector_proximity_16(curr_lidar_256)
+    r_prox = lidar_sector_proximity_16(curr_lidar_256, rear_emphasis=rear_emphasis)
 
     done = False
     reason = "running"
@@ -177,6 +191,7 @@ def compute_step_reward(
 
     info = {
         "reason": reason,
+        "terminal": reason in ("goal_reached", "rollover"),
         "goal_dist": float(curr_goal_dist),
         "geo_dist": float(d_curr),
         "delta_progress": float(d_prev - d_curr),

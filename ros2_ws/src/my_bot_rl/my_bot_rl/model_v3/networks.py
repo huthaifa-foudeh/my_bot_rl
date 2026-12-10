@@ -19,7 +19,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .encoders import ActionEncoder, DynamicsEncoder, PolarEncoder, PolarInput, VisualEncoder
+from .encoders import PROPRIO_DIM, ActionEncoder, DynamicsEncoder, PolarEncoder, PolarInput, VisualEncoder
 
 MEM_DIM = 128
 
@@ -51,21 +51,31 @@ class FusionMLP(nn.Module):
 
 
 class Perception(nn.Module):
-    """Visual + polar + dynamics encoders -> (B, 512) (memory is appended by the caller)."""
+    """
+    Visual + polar + dynamics encoders -> (B, 512) (memory is appended by the caller).
 
-    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0):
+    goal_dist_feature=True appends log(1 + ||g||) to the 16-D dynamics vector (review, section 5): the goal Gaussian's
+    width saturates below 0.5 m and above 16 m, so this is the only exact distance signal. It adds 64 parameters; the
+    default (False) is the spec's network.
+    """
+
+    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0, goal_dist_feature: bool = False):
         super().__init__()
+        self.goal_dist_feature = bool(goal_dist_feature)
         self.polar_in = PolarInput(alpha_lidar=alpha_lidar, c_goal=c_goal)
         self.visual = VisualEncoder()
         self.polar = PolarEncoder()
-        self.dyn = DynamicsEncoder()
+        self.dyn = DynamicsEncoder(in_dim=PROPRIO_DIM + (1 if self.goal_dist_feature else 0))
 
     def forward(self, z_tilde, lidar, goal, tilt=None, proprio=None, lidar_drop: torch.Tensor = None):
         s = self.polar_in(lidar, goal, tilt)
         if lidar_drop is not None:                       # (B,) bool: zero only the LiDAR channel (structured dropout)
             s = torch.cat([s[:, :1] * (~lidar_drop).float().view(-1, 1, 1), s[:, 1:]], 1)
         if proprio is None:
-            proprio = torch.zeros(lidar.shape[0], 16, device=lidar.device)
+            proprio = torch.zeros(lidar.shape[0], PROPRIO_DIM, device=lidar.device)
+        proprio = proprio.float()
+        if self.goal_dist_feature:
+            proprio = torch.cat([proprio, torch.log1p(torch.linalg.norm(goal.float(), dim=-1, keepdim=True))], -1)
         return torch.cat([self.visual(z_tilde), self.polar(s), self.dyn(proprio)], -1)
 
 
@@ -84,9 +94,9 @@ class ActorHead(nn.Module):
 
 
 class ActorV3(nn.Module):
-    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0):
+    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0, goal_dist_feature: bool = False):
         super().__init__()
-        self.perception = Perception(alpha_lidar, c_goal)
+        self.perception = Perception(alpha_lidar, c_goal, goal_dist_feature)
         self.fusion = FusionMLP(640, 512, 256, n_blocks=2, out_ln=True)
         self.head = ActorHead()
         self.observer = nn.GRUCell(256, MEM_DIM)
@@ -107,9 +117,14 @@ class ActorV3(nn.Module):
 
 
 class TwinCriticV3(nn.Module):
-    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0):
+    """
+    The last Linear of each Q runs in FP32 even under autocast (review, section 4): a BF16 Q resolves only ~0.4% of
+    its value, and the TD error is a small difference of such values.
+    """
+
+    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0, goal_dist_feature: bool = False):
         super().__init__()
-        self.perception = Perception(alpha_lidar, c_goal)
+        self.perception = Perception(alpha_lidar, c_goal, goal_dist_feature)
         self.act = ActionEncoder()
         self.q1 = nn.Sequential(FusionMLP(704, 512, 256, n_blocks=1, out_ln=False), nn.Linear(256, 48))
         self.q2 = nn.Sequential(FusionMLP(704, 512, 256, n_blocks=1, out_ln=False), nn.Linear(256, 48))
@@ -120,9 +135,16 @@ class TwinCriticV3(nn.Module):
         e = self.perception(depth, lidar, goal, tilt, proprio)
         return torch.cat([e, mem_in.float(), self.act(a_exec)], -1)
 
+    @staticmethod
+    def _head_fp32(q: nn.Sequential, z: torch.Tensor) -> torch.Tensor:
+        h = q[0](z)
+        with torch.autocast(device_type=z.device.type, enabled=False):
+            return q[1](h.float())
+
     def forward(self, depth, lidar_ranges, goal_input, a_exec, tilt_input=None, proprio_input=None, mem_in=None):
         z = self._z(depth, lidar_ranges, goal_input, a_exec, tilt_input, proprio_input, mem_in)
-        return self.q1(z), self.q2(z)
+        return self._head_fp32(self.q1, z), self._head_fp32(self.q2, z)
 
     def q1_only(self, depth, lidar_ranges, goal_input, a_exec, tilt_input=None, proprio_input=None, mem_in=None):
-        return self.q1(self._z(depth, lidar_ranges, goal_input, a_exec, tilt_input, proprio_input, mem_in))
+        return self._head_fp32(self.q1, self._z(depth, lidar_ranges, goal_input, a_exec, tilt_input, proprio_input,
+                                                mem_in))

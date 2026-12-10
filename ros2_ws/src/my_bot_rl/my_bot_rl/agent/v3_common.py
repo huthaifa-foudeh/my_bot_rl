@@ -1,0 +1,215 @@
+"""
+Shared pieces of the v3 training loop (learner scripts/train_v3.py and rollout workers scripts/worker_v3.py).
+
+Curriculum (spec section 4, mapped onto this repo's 8 phases: P1-P2 are the V1 20x12 m caves, P3-P8 the V2 14x14 m
+6x6 mazes; the spec's Stage 2 runs on V1 braided S-curve maps this repo does not have, so its rule that applies to all
+later stages, the 20% actor-only LiDAR dropout, starts with the mazes):
+
+  stage 1  P1-P2   12 teacher episodes (v1 heuristic teacher, whole-episode is_teacher) -> 2,000 BC steps ->
+                   student episodes with critic-only updates (review 2.3) -> TD3. wP = 0.50.
+                   Promotion: SR25 >= 80% and rollovers <= 2% (last 50 episodes).
+  stage 3  P3-P7   pure RL, geodesic shaping in the env, LiDAR dropout 0.20. Promotion: SR100 >= 50% per phase.
+  stage 4  P5-P8   balanced phases (per-worker shuffled bags, persisted), A* teacher episodes at
+                   20% * clip(1 - SR100 / 0.70, 0, 1), proportional BC 0.25, wP = 0.40, lr_actor 1e-5 -> 3e-6.
+
+Success rates count w0's deterministic student episodes only (as v2); workers add exploration noise.
+"""
+
+import glob
+import json
+import os
+import random
+import time
+
+import numpy as np
+
+CHUNK_DIR = "/tmp/rl_v3_shared_chunks"
+STATE_FILE = os.path.join(CHUNK_DIR, "v3_state.json")
+WARMUP_TEACHER_EPISODES = int(os.environ.get("MY_BOT_RL_V3_WARMUP_EPS", "12"))   # overrides for smoke tests
+BC_STEPS = int(os.environ.get("MY_BOT_RL_V3_BC_STEPS", "2000"))
+BC_GATE = 0.07
+STAGE4_PHASES = (5, 6, 7, 8)
+WORKER_NOISE = (0.14, 0.20, 0.26, 0.32)
+
+
+def stage_of(phase: int, stage4: bool) -> int:
+    if stage4:
+        return 4
+    return 1 if phase <= 2 else 3
+
+
+def lidar_dropout(stage: int) -> float:
+    return 0.20 if stage >= 3 else 0.0
+
+
+def w_prox(stage: int) -> float:
+    return 0.40 if stage == 4 else 0.50
+
+
+def stage4_teacher_freq(sr100: float) -> float:
+    return 0.20 * float(np.clip(1.0 - sr100 / 0.70, 0.0, 1.0))
+
+
+def stage4_lr_actor(stage4_eps: int, span: int = 2000) -> float:
+    f = min(1.0, max(0.0, stage4_eps / float(span)))
+    return 1e-5 + (3e-6 - 1e-5) * f
+
+
+# ------------------------------------------------------------------ learner -> worker state (one JSON file)
+def write_state(state: dict):
+    os.makedirs(CHUNK_DIR, exist_ok=True)
+    tmp = f"{STATE_FILE}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(state, fh)
+    os.replace(tmp, STATE_FILE)
+
+
+def read_state() -> dict:
+    try:
+        with open(STATE_FILE, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {"phase": 1, "stage4": False, "teacher_mode": "warmup", "teacher_freq": 0.0}
+
+
+def next_balanced_phase(worker_id: int, rng: random.Random) -> int:
+    """Per-worker shuffled bag of the stage-4 phases, persisted so Gazebo recycles keep the balance."""
+    path = os.path.join(CHUNK_DIR, f"phase_bag_w{worker_id}.json")
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            bag = [int(p) for p in json.load(fh)]
+    except (OSError, ValueError):
+        bag = []
+    if not bag:
+        bag = list(STAGE4_PHASES)
+        rng.shuffle(bag)
+    phase = bag.pop(0)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(bag, fh)
+    os.replace(tmp, path)
+    return phase
+
+
+# ------------------------------------------------------------------ one episode
+def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: float = 0.14,
+                teacher_noise: float = 0.0, astar_teacher=None):
+    """
+    mode: "student" (policy + Gaussian noise), "teacher_v1" (v1 heuristic teacher drives, its 20-D plan is the
+    label), "teacher_astar" (SLAM + A* teacher drives, label = its plan). The policy runs every step in all modes, so
+    the stored memory h_t is what the actor would carry along this trajectory.
+    Returns (episode dict for EpisodeReplayV3.add_episode, summary dict).
+    """
+    from ..env.heuristic_teacher import compute_v1_teacher_trajectory_20d
+
+    t0 = time.time()
+    obs = env.reset(max_terrain_height=max_h, phase=phase)
+    h0 = policy.reset()
+    o_depth, o_lidar, o_goal, o_tilt, o_prop = [obs[0]], [obs[1]], [obs[2]], [obs[3]], [obs[4]]
+    o_mem, o_geo = [h0], [np.asarray(env.current_geo_dir, dtype=np.float32)]
+    acts, labels, rews, terms = [], [], [], []
+    if astar_teacher is not None:
+        astar_teacher.reset()
+    zero = np.zeros(20, dtype=np.float32)
+    ret, info, step = 0.0, {"reason": "running", "goal_dist": float("nan"), "terminal": False}, 0
+    for step in range(1, env.active_max_steps + 1):
+        a_pol, _, _, h_out = policy.act(obs)
+        if mode == "teacher_v1":
+            label = compute_v1_teacher_trajectory_20d(obs[1], obs[2]).astype(np.float32)
+            a = label[:6] + np.random.normal(0.0, teacher_noise, size=6).astype(np.float32)
+            a = np.clip(a, -0.95, 0.95)
+        elif mode == "teacher_astar":
+            label = astar_teacher.compute_trajectory_20d(obs[1], obs[2], robot_x=env.robot_x, robot_y=env.robot_y,
+                                                         robot_yaw=env.robot_yaw).astype(np.float32)
+            eps = np.random.normal(0.0, 0.03, size=6).astype(np.float32)
+            eps[1::2] *= 0.62
+            a = np.clip(label[:6] + eps, -0.98, 0.98)
+        else:
+            label = zero
+            eps = np.random.normal(0.0, noise, size=6).astype(np.float32) if noise > 0.0 else np.zeros(6, np.float32)
+            eps[1::2] *= 0.62
+            a = np.clip(a_pol + eps, -1.0, 1.0)
+        a = a.astype(np.float32)
+        a[1::2] = np.clip(a[1::2], -0.62, 0.62)
+        obs, r, done, info = env.step(a)
+        acts.append(a)
+        labels.append(label)
+        rews.append(np.asarray(r, dtype=np.float32))
+        terms.append(1.0 if info.get("terminal", False) else 0.0)
+        o_depth.append(obs[0])
+        o_lidar.append(obs[1])
+        o_goal.append(obs[2])
+        o_tilt.append(obs[3])
+        o_prop.append(obs[4])
+        o_mem.append(h_out)
+        o_geo.append(np.asarray(info.get("geo_dir", (1.0, 0.0)), dtype=np.float32))
+        ret += float(info.get("scalar_reward", 0.0))
+        if done:
+            break
+    env._publish_cmd_vel(0.0, 0.0)
+    ep = {
+        "depth": np.asarray(o_depth, dtype=np.uint8),
+        "lidar": np.asarray(o_lidar, dtype=np.float16),
+        "goal": np.asarray(o_goal, dtype=np.float32),
+        "tilt": np.asarray(o_tilt, dtype=np.float32),
+        "proprio": np.asarray(o_prop, dtype=np.float32),
+        "mem": np.asarray(o_mem, dtype=np.float16),
+        "geo_dir": np.asarray(o_geo, dtype=np.float32),
+        "action": np.asarray(acts, dtype=np.float32),
+        "teacher_u": np.asarray(labels, dtype=np.float32),
+        "reward": np.asarray(rews, dtype=np.float32),
+        "terminal": np.asarray(terms, dtype=np.float32),
+        "is_teacher": mode.startswith("teacher"),
+        "phase": int(phase),
+    }
+    summary = {
+        "phase": int(phase), "mode": mode, "steps": int(step), "reason": info.get("reason", "?"),
+        "cut": info.get("cut"), "success": int(info.get("reason") == "goal_reached"),
+        "rollover": int(info.get("reason") == "rollover"), "dist": round(float(info.get("goal_dist", 0.0)), 2),
+        "return": round(ret, 3), "sim_s": round(0.3 * step, 1), "wall_s": round(time.time() - t0, 1),
+        "lights": {k: round(float(v), 2) for k, v in (env.current_lights or {}).items()
+                   if k in ("sun", "fill", "sun_el_deg")},
+    }
+    return ep, summary
+
+
+# ------------------------------------------------------------------ chunk files (worker -> learner)
+def save_episode_chunk(ep: dict, summary: dict, worker_id: int) -> str:
+    os.makedirs(CHUNK_DIR, exist_ok=True)
+    stamp = int(time.time() * 1000)
+    tmp = os.path.join(CHUNK_DIR, f".tmp_w{worker_id}_{stamp}.npz")
+    final = os.path.join(CHUNK_DIR, f"ep_w{worker_id}_{stamp}.npz")
+    arrays = {k: v for k, v in ep.items() if isinstance(v, np.ndarray)}
+    np.savez(tmp, is_teacher=np.array(bool(ep["is_teacher"])), phase=np.array(int(ep["phase"])),
+             summary=np.array(json.dumps(summary)), **arrays)
+    os.replace(tmp, final)
+    return final
+
+
+def ingest_chunks(replay, lock=None, max_files: int = 64):
+    """Add every finished worker episode to the replay. Returns (n_episodes, n_transitions, summaries)."""
+    files = sorted(glob.glob(os.path.join(CHUNK_DIR, "ep_w*.npz")))[:max_files]
+    n_ep, n_tr, summaries = 0, 0, []
+    for path in files:
+        try:
+            with np.load(path, allow_pickle=False) as z:
+                ep = {k: z[k] for k in z.files if k not in ("is_teacher", "phase", "summary")}
+                ep["is_teacher"] = bool(z["is_teacher"])
+                ep["phase"] = int(z["phase"])
+                summ = json.loads(str(z["summary"]))
+            if lock is not None:
+                with lock:
+                    n = replay.add_episode(ep)
+            else:
+                n = replay.add_episode(ep)
+            n_ep += 1
+            n_tr += n
+            summ["worker_file"] = os.path.basename(path)
+            summaries.append(summ)
+        except Exception as exc:                          # a broken chunk must not stop the learner
+            summaries.append({"error": f"{os.path.basename(path)}: {exc}"})
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    return n_ep, n_tr, summaries

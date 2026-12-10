@@ -21,6 +21,10 @@ install(
     scripts/eval_flagship_phases.py
     scripts/depth_viewer.py
     scripts/launch_parallel_training.sh
+    scripts/train_v3.py
+    scripts/worker_v3.py
+    scripts/collect_stereo_v3.py
+    scripts/train_stereo_v3.py
   DESTINATION lib/${PROJECT_NAME}
 )
 
