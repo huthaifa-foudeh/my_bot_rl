@@ -5,7 +5,8 @@
 # (GZ_PARTITION rl_v3_wN, ROS_DOMAIN_ID 80+N). Every process runs a few episodes and exits; the loops below recycle
 # Gazebo and restart it, and the learner resumes from $MY_BOT_RL_CKPT_DIR_V3 (default: checkpoints/v3).
 # Env options: NUM_WORKERS (default 3), W0_EPISODES (25 per cycle), WORKER_EPISODES (5 per cycle),
-# MONITOR=0 (no live monitor window), GUI=true (Gazebo window for w0), CHASE_CAM=false (no chase camera on w0).
+# MONITOR=0 (no live monitor window), GUI=true (Gazebo window for w0), CHASE_CAM=false (no chase camera on w0),
+# W0_CYCLE_TIMEOUT / WORKER_CYCLE_TIMEOUT (seconds per cycle before it is restarted, default 10800 / 2400).
 # Needs the trained stereo network at checkpoints/v3/stereo_v3.pt (or MY_BOT_RL_STEREO_CKPT).
 set -eo pipefail
 if [ -z "${MY_BOT_RL_ROOT:-}" ]; then
@@ -71,8 +72,11 @@ trap cleanup EXIT INT TERM
 
 run_loop() {
     local WID="$1" ROLE="$2" EPS="$3"
-    local PART="rl_v3_w${WID}" CYCLE=0 EXTRA=""
-    if [ "$ROLE" = learner ]; then EXTRA="chase_cam:=${CHASE_CAM:-true} gui:=${GUI:-false}"; fi
+    local PART="rl_v3_w${WID}" CYCLE=0 EXTRA="" TMO="${WORKER_CYCLE_TIMEOUT:-2400}"
+    if [ "$ROLE" = learner ]; then
+        EXTRA="chase_cam:=${CHASE_CAM:-true} gui:=${GUI:-false}"
+        TMO="${W0_CYCLE_TIMEOUT:-10800}"
+    fi
     while [ ! -f "$STOP_FLAG" ]; do
         CYCLE=$((CYCLE + 1))
         echo "=== [v3 w${WID} ${ROLE}] cycle ${CYCLE} $(date +%T) ===" >>"$LOG_DIR/w${WID}.log"
@@ -82,11 +86,15 @@ run_loop() {
             export ROS_DOMAIN_ID=$((80 + WID))
             export GZ_PARTITION="$PART"
             export GZ_WORKER_ID="$WID"
-            exec setsid nice -n $([ "$ROLE" = learner ] && echo 5 || echo 12) \
+            # a hung cycle (e.g. a Gazebo service that never answers) gets SIGTERM after TMO s: the learner saves
+            exec setsid nice -n $([ "$ROLE" = learner ] && echo 5 || echo 12) timeout --kill-after=120 "$TMO" \
                 ros2 launch my_bot_rl v3.launch.py role:="$ROLE" worker_id:="$WID" episodes:="$EPS" $EXTRA
         ) >>"$LOG_DIR/w${WID}.log" 2>&1 &
-        local LPID=$!
-        wait "$LPID" || true
+        local LPID=$! RC=0
+        wait "$LPID" || RC=$?
+        if [ "$RC" = 124 ] || [ "$RC" = 137 ]; then
+            echo "=== [v3 w${WID}] cycle ${CYCLE} hit its ${TMO} s limit (exit ${RC}) $(date +%T) ===" >>"$LOG_DIR/w${WID}.log"
+        fi
         kill -TERM -"$LPID" 2>/dev/null || true
         sleep 2
         kill -KILL -"$LPID" 2>/dev/null || true

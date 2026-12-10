@@ -45,8 +45,10 @@ path or in its free space, at the robot's camera height:
 - 40 % of the views are followed by a close view, 0.25–0.60 m from the wall ahead (the hardest case for stereo);
 - the courses are split 80/10/10 into train/validation/test by course seed, so test courses are never seen in training.
 
-50,000 pairs were collected by three Gazebo servers in parallel (about 690 pairs per minute, about 75 minutes).
-Each server is restarted every 8 courses because Gazebo's memory grows with every new mesh.
+Three Gazebo servers in parallel collected **50,045 pairs from 294 courses in 86 minutes** (about 195 pairs per
+minute per server), with no rejected views and no time-outs. Each server is restarted every 8 courses because
+Gazebo's memory grows with every new mesh. The split by course gave 38,473 training, 6,806 validation and 4,766 test
+pairs.
 
 Result of Stage 0: *pending (section 5).*
 
@@ -105,7 +107,18 @@ are copied into fixed buffers before each replay.
 Because the learner is now cheap, we raised the update-to-data ratio from 0.5 to 1 gradient update per collected
 step, the usual value for TD3 (v2 ran about 0.3, limited by its slower learner).
 
-### 4.2 Smoke test (one learner, one worker, shortened warm-up)
+### 4.2 Stopping and recycling cleanly
+
+- **Observation.** Training runs detached from any terminal. A script started this way inherits SIGINT (Ctrl+C) as
+  ignored, and Python keeps it ignored, so the v2 way of stopping (SIGINT to the learner) would have killed the
+  learner without saving. **Change:** the learner handles SIGINT and SIGTERM itself and saves the agent and the replay
+  buffer before it exits; the launcher stops it with SIGTERM. Tested on the same detached process chain.
+- **Observation.** When `ros2 launch` ends, it stops Gazebo's `ruby` wrapper, but the Gazebo server under it can
+  survive. After the smoke test, three such servers were still running an hour later and slowed the machine.
+  **Change:** none needed for training. The launcher already removes every process of a worker's Gazebo partition
+  after each cycle. A test that calls `ros2 launch` directly has to do the same afterwards.
+
+### 4.3 Smoke test (one learner, one worker, shortened warm-up)
 
 - BC warm start: BC loss 0.274 -> 0.025 (gate: below 0.07);
 - the critic-only warm-up ran, then actor updates started with finite losses (critic 0.10, actor 0.22);
