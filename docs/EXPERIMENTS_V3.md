@@ -247,7 +247,20 @@ teacher needed about 100, and the teacher reached it in only 42 % of its episode
 temporary, and the reinforcement learning did what the specification expects of it. In the same time, the critic's Q
 values rose from about 0.3 to about 4: it learned what reaching the goal is worth.
 
-*In progress: phase 2 and the following phases will be added here.*
+**Phase 2 (caves, still stage 1).** Passed at 18:34, 44 minutes after phase 1, at w0 episode 123. Over the phase,
+w0 reached the goal in 43 of 50 episodes (86 %) and the noisy workers in 100 of 119 (84 %), with one rollover in
+total, in about 72–76 steps per success. The skills of phase 1 carried over almost at once.
+
+| Phase | Passed at | Time in phase | w0 episodes (success) | Worker episodes (success) | Rollovers |
+|---|---|---|---|---|---|
+| 1 | 17:50 | 66 min of actor updates (87 min of run) | 69 (57 %) | 177 (56 %) | 16 |
+| 2 | 18:34 | 44 min | 50 (86 %) | 119 (84 %) | 1 |
+
+Phase 1 counts every student episode, including the dip after the switch. From phase 3 on (stage 3: mazes, P3–P7),
+a phase passes at SR100 ≥ 50 %, so it needs at least 100 w0 episodes, and the LiDAR is dropped from 20 % of the
+training rows so that the actor also learns to rely on the stereo depth.
+
+*In progress: phase 3 and the following phases will be added here.*
 
 ## 6. Reproducing
 
