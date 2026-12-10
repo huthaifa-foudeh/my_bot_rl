@@ -1,6 +1,7 @@
 """v3 replay (whole episodes, clamped burn-in windows, terminal vs truncation) and the v3 TD3 agent (CPU)."""
 
 import numpy as np
+import pytest
 import torch
 
 from my_bot_rl.agent.replay_v3 import EpisodeReplayV3
@@ -104,8 +105,8 @@ def _agent():
     return TD3AgentV3(device="cpu", use_amp=False)
 
 
-def _filled(rng, n_eps=12):
-    rb = EpisodeReplayV3(capacity=400, device="cpu")
+def _filled(rng, n_eps=12, device="cpu"):
+    rb = EpisodeReplayV3(capacity=400, device=device)
     for e in range(n_eps):
         rb.add_episode(_episode(int(rng.integers(3, 12)), rng, teacher=(e % 3 == 0), terminal=(e % 2 == 0)))
     return rb
@@ -201,3 +202,33 @@ def test_goal_distance_feature_sizes():
          torch.zeros(b, 2), torch.zeros(b, 16))
     e = actor.perception(*x)
     assert not torch.allclose(e[0], e[1])                # same scan, different goal distance
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA graphs need a GPU")
+def test_cuda_graph_steps_match_eager():
+    rng = np.random.default_rng(8)
+    rb = _filled(rng, n_eps=16, device="cuda")
+    torch.manual_seed(0)
+    kw = dict(device="cuda", use_amp=False, smooth_sigma=0.0)          # no target noise: both paths deterministic
+    eager = TD3AgentV3(use_cuda_graphs=False, **kw)
+    graph = TD3AgentV3(use_cuda_graphs=True, **kw)
+    nets = ("actor", "actor_target", "critic", "critic_target", "aux_head", "geo_head")
+    for name in nets:
+        getattr(graph, name).load_state_dict(getattr(eager, name).state_dict())
+    wins = [(rb.sample_windows(32, 3, 1, rows="student"), rb.sample_windows(8, 3, 4)) for _ in range(8)]
+    for i, (cw, aw) in enumerate(wins):
+        if i == 5:
+            eager.w_prox = graph.w_prox = 0.4                           # a loss hyper-parameter change recaptures
+        me, mg = eager.update(cw, aw), graph.update(cw, aw)
+        assert me.keys() == mg.keys()
+        for k in me:
+            assert abs(me[k] - mg[k]) <= 1e-4 * max(1.0, abs(me[k])), (i, k, me[k], mg[k])
+    assert set(graph._graphs) == {"critic", "actor"}
+    for name in nets:
+        for a, b in zip(getattr(eager, name).parameters(), getattr(graph, name).parameters()):
+            assert torch.allclose(a, b, atol=1e-5, rtol=1e-4), name
+    g_before = graph._graphs["actor"]["graph"]
+    graph.set_lrs(lr_actor=3e-6)                                        # applied in place: no recapture
+    graph.update(*wins[1])
+    assert graph._graphs["actor"]["graph"] is g_before
+    assert float(graph.actor_opt.param_groups[0]["lr"]) == pytest.approx(3e-6)

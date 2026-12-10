@@ -21,10 +21,17 @@ Observer losses (training-only heads, not part of the deployed actor):
   L_mem,aux (19-D): next goal / 8, mean |wheel omega|, exp(-0.5 * min range) of 16 LiDAR sectors (as v2).
   L_mem,geo (2-D): unit vector of the geodesic descent direction at the next state, in the robot frame. The spec names
   this head without defining it; this definition is ours (the env computes it from the A* distance field).
+
+Speed: one update is thousands of small kernels (burn-in, BPTT, twin critic), so on the GPU the critic step and the
+actor step are each captured once as a CUDA graph (forward, backward, clipping and the AdamW step) and replayed with
+the new windows copied into static buffers. The first call of each step runs eagerly and is a real update; a change of
+window shapes or of a loss hyper-parameter (w_prox, LiDAR dropout, ...) recaptures. Learning rates are device tensors,
+so set_lrs() changes them without a recapture.
 """
 
 import copy
 import os
+import warnings
 
 import numpy as np
 import torch
@@ -36,6 +43,10 @@ from ..model_v3.networks import MEM_DIM, ActorV3, TwinCriticV3
 torch.set_float32_matmul_precision("high")
 
 Q_W_TILT = 0.35
+CRITIC_KEYS = ("critic_loss", "critic_grad_norm", "q_goal_mean", "q_tilt_mean", "q_prox_mean", "q1_mean",
+               "td_target_mean", "terminal_frac")
+ACTOR_KEYS = ("actor_loss", "actor_grad_norm", "rl_loss", "bc_loss", "l_pred", "l_smooth", "l_sat", "mem_aux_loss",
+              "mem_geo_loss", "student_frac")
 
 
 def mem_aux_target(next_goal: torch.Tensor, next_lidar: torch.Tensor, next_proprio: torch.Tensor) -> torch.Tensor:
@@ -88,10 +99,12 @@ class TD3AgentV3:
         goal_dist_feature: bool = True,
         device: str = "cuda",
         use_amp: bool = True,
+        use_cuda_graphs: bool = True,
     ):
         self.device = torch.device(device if (device != "cuda" or torch.cuda.is_available()) else "cpu")
         self.use_amp = bool(use_amp and self.device.type == "cuda"
                             and torch.cuda.is_bf16_supported(including_emulation=False))
+        self.use_graphs = bool(use_cuda_graphs and self.device.type == "cuda")
         self.lr_actor, self.lr_critic = float(lr_actor), float(lr_critic)
         self.gamma, self.polyak_rho, self.policy_delay = float(gamma), float(polyak_rho), int(policy_delay)
         self.lambda_pred, self.lambda_smooth, self.lambda_sat = float(lambda_pred), float(lambda_smooth), float(lambda_sat)
@@ -112,10 +125,10 @@ class TD3AgentV3:
         self.aux_head = nn.Sequential(nn.Linear(MEM_DIM, 128), nn.GELU(), nn.Linear(128, 19)).to(self.device)
         self.geo_head = nn.Sequential(nn.Linear(MEM_DIM, 64), nn.GELU(), nn.Linear(64, 2)).to(self.device)
 
-        self.actor_opt = torch.optim.AdamW(
-            list(self.actor.parameters()) + list(self.aux_head.parameters()) + list(self.geo_head.parameters()),
-            lr=self.lr_actor, weight_decay=1e-5)
-        self.critic_opt = torch.optim.AdamW(self.critic.parameters(), lr=self.lr_critic, weight_decay=1e-5)
+        self.actor_opt = torch.optim.AdamW(self._actor_params(), lr=self._lr_value(self.lr_actor), weight_decay=1e-5,
+                                           capturable=self.use_graphs)
+        self.critic_opt = torch.optim.AdamW(self.critic.parameters(), lr=self._lr_value(self.lr_critic),
+                                            weight_decay=1e-5, capturable=self.use_graphs)
 
         a_max = torch.tensor([max_motor, max_steer] * 3, dtype=torch.float32, device=self.device)
         self.a_max, self.a_min = a_max, -a_max
@@ -123,6 +136,10 @@ class TD3AgentV3:
         self.critic_updates = 0
         self.actor_updates = 0
         self.rollout_mem = None
+        self._graphs = {}                                   # "critic" / "actor" -> captured step
+        self._bc_w = torch.zeros((), device=self.device)    # lambda_bc as a device scalar (read inside the actor graph)
+        self._lr_dirty = False
+        self._pairs = {}
 
     # ------------------------------------------------------------------ helpers
     def _ac(self):
@@ -143,15 +160,82 @@ class TD3AgentV3:
             h = act * h_new.float() + (1.0 - act) * h
         return h
 
+    def _actor_params(self) -> list:
+        return list(self.actor.parameters()) + list(self.aux_head.parameters()) + list(self.geo_head.parameters())
+
+    def _lr_value(self, lr: float):
+        """A device tensor when steps are graph-captured (a float would be baked into the graph), else a float."""
+        return torch.tensor(float(lr), device=self.device) if self.use_graphs else float(lr)
+
     def set_lrs(self, lr_actor: float = None, lr_critic: float = None):
+        """Record new learning rates; they are applied by the thread that runs the updates (update / BC step)."""
         if lr_actor is not None:
             self.lr_actor = float(lr_actor)
-            for pg in self.actor_opt.param_groups:
-                pg["lr"] = self.lr_actor
         if lr_critic is not None:
             self.lr_critic = float(lr_critic)
-            for pg in self.critic_opt.param_groups:
-                pg["lr"] = self.lr_critic
+        self._lr_dirty = True
+
+    def _apply_lrs(self):
+        if not self._lr_dirty:
+            return
+        self._lr_dirty = False
+        for opt, lr in ((self.actor_opt, self.lr_actor), (self.critic_opt, self.lr_critic)):
+            for pg in opt.param_groups:
+                if self.use_graphs and torch.is_tensor(pg["lr"]):
+                    pg["lr"].fill_(lr)                      # in place: captured graphs read this tensor
+                else:
+                    pg["lr"] = self._lr_value(lr)
+                    self._graphs.clear()
+
+    def _normalise_optimizers(self):
+        """After loading optimiser state: capturable groups with tensor rates and step counters on the device when
+        graphs are used (plain floats and CPU counters otherwise)."""
+        for opt, lr in ((self.actor_opt, self.lr_actor), (self.critic_opt, self.lr_critic)):
+            for pg in opt.param_groups:
+                pg["capturable"] = self.use_graphs
+                pg["lr"] = self._lr_value(lr)
+            for st in opt.state.values():
+                if torch.is_tensor(st.get("step")):
+                    st["step"] = st["step"].to(dtype=torch.float32,
+                                               device=self.device if self.use_graphs else torch.device("cpu"))
+        self._lr_dirty = False
+        self._graphs.clear()
+
+    def _hyper(self) -> tuple:
+        """Every Python float the captured steps read: a change recaptures."""
+        return (self.w_prox, self.lidar_dropout_prob, self.rl_scale, self.lambda_pred, self.lambda_smooth,
+                self.lambda_sat, self.lambda_mem_aux, self.lambda_mem_geo, self.sat_thresh, self.grad_clip,
+                self.gamma, self.smooth_sigma, self.smooth_clip)
+
+    def _run(self, name: str, fn, w: dict) -> list:
+        """Run one critic or actor step on window w and return its metrics as floats (one device sync).
+        On CUDA the step is a CUDA graph: captured after an eager first run, then replayed on static copies of w."""
+        if not self.use_graphs:
+            return fn(w).tolist()
+        key = (self._hyper(), tuple((k, tuple(v.shape), v.dtype) if torch.is_tensor(v) else (k, v)
+                                    for k, v in sorted(w.items())))
+        g = self._graphs.get(name)
+        if g is not None and g["key"] == key:
+            for k, v in g["static"].items():
+                v.copy_(w[k], non_blocking=True)
+            g["graph"].replay()
+            return g["out"].tolist()
+        self._graphs.pop(name, None)
+        static = {k: v.detach().clone() for k, v in w.items() if torch.is_tensor(v)}
+        sw = {**{k: v for k, v in w.items() if not torch.is_tensor(v)}, **static}
+        cur = torch.cuda.current_stream(self.device)
+        side = torch.cuda.Stream(device=self.device)
+        side.wait_stream(cur)
+        with torch.cuda.stream(side), warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=".*capturable=True.*")
+            out = fn(sw)                    # this call's real update; also creates optimiser state and other lazies
+        cur.wait_stream(side)
+        vals = out.tolist()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, capture_error_mode="thread_local"):
+            static_out = fn(sw)             # recorded only, not executed
+        self._graphs[name] = {"key": key, "graph": graph, "static": static, "out": static_out}
+        return vals
 
     # ------------------------------------------------------------------ acting (GPU copy; workers use RolloutPolicyV3)
     @torch.no_grad()
@@ -192,13 +276,17 @@ class TD3AgentV3:
         actor_win: burn-in(3) + 4-step windows over all rows (replay.sample_windows(B, 3, 4)), used every
         policy_delay updates unless critic_only.
         """
+        self._apply_lrs()
         self.total_it += 1
         metrics = {}
         if critic_win is not None:
-            metrics.update(self._critic_step(critic_win))
+            metrics.update(zip(CRITIC_KEYS, self._run("critic", self._critic_core, critic_win)))
+            self.critic_updates += 1
         do_actor = (not critic_only) and actor_win is not None and (self.total_it % self.policy_delay == 0)
         if do_actor:
-            metrics.update(self._actor_step(actor_win, self.lambda_bc if bc_weight is None else float(bc_weight)))
+            self._bc_w.fill_(self.lambda_bc if bc_weight is None else float(bc_weight))
+            metrics.update(zip(ACTOR_KEYS, self._run("actor", self._actor_core, actor_win)))
+            self.actor_updates += 1
             self._polyak(self.actor, self.actor_target)
             self._polyak(self.critic, self.critic_target)
         elif critic_win is not None and (self.total_it % self.policy_delay == 0):
@@ -225,7 +313,8 @@ class TD3AgentV3:
         y = cw["reward"][a].float() + self.gamma * not_term * torch.minimum(tq1.float(), tq2.float())
         return y, h_on.float()
 
-    def _critic_step(self, cw: dict) -> dict:
+    def _critic_core(self, cw: dict) -> torch.Tensor:
+        """One critic update; returns the CRITIC_KEYS metrics as a device tensor (no host sync, graph-capturable)."""
         self.critic.train()
         a = int(cw["burn_in"])
         o = self._obs(cw, a)
@@ -238,19 +327,12 @@ class TD3AgentV3:
         loss.backward()
         gn = torch.nn.utils.clip_grad_norm_(self.critic.parameters(), max_norm=self.grad_clip)
         self.critic_opt.step()
-        self.critic_updates += 1
         with torch.no_grad():
-            qs = scalar_q(q1, self.w_prox)
-            return {
-                "critic_loss": float(loss.item()),
-                "critic_grad_norm": float(gn.item()),
-                "q_goal_mean": float(q1[:, :16].mean().item()),
-                "q_tilt_mean": float(q1[:, 16:32].mean().item()),
-                "q_prox_mean": float((0.5 * q1[:, 32:48].mean(-1) + 0.5 * q1[:, 32:48].min(-1).values).mean().item()),
-                "q1_mean": float(qs.mean().item()),
-                "td_target_mean": float(scalar_q(y, self.w_prox).mean().item()),
-                "terminal_frac": float(cw["terminal"][a].mean().item()),
-            }
+            return torch.stack([
+                loss.detach(), gn.float(), q1[:, :16].mean(), q1[:, 16:32].mean(),
+                (0.5 * q1[:, 32:48].mean(-1) + 0.5 * q1[:, 32:48].min(-1).values).mean(),
+                scalar_q(q1, self.w_prox).mean(), scalar_q(y, self.w_prox).mean(), cw["terminal"][a].float().mean(),
+            ])
 
     def _unroll(self, w: dict, h0: torch.Tensor, drop):
         bi, ts = int(w["burn_in"]), int(w["train_steps"])
@@ -274,7 +356,9 @@ class TD3AgentV3:
         geo = _wmean(((self.geo_head(h_out.float()) - w["next_geo_dir"][pos]) ** 2).mean(-1), alive)
         return aux, geo
 
-    def _actor_step(self, aw: dict, bc_weight: float) -> dict:
+    def _actor_core(self, aw: dict) -> torch.Tensor:
+        """One actor update (lambda_bc from self._bc_w); returns the ACTOR_KEYS metrics as a device tensor."""
+        bc_weight = self._bc_w
         self.actor.train()
         bi, ts = int(aw["burn_in"]), int(aw["train_steps"])
         b = aw["mem_start"].shape[0]
@@ -331,26 +415,18 @@ class TD3AgentV3:
         finally:
             for p in self.critic.parameters():
                 p.requires_grad_(True)
-        gn = torch.nn.utils.clip_grad_norm_(
-            list(self.actor.parameters()) + list(self.aux_head.parameters()) + list(self.geo_head.parameters()),
-            max_norm=self.grad_clip)
+        gn = torch.nn.utils.clip_grad_norm_(self._actor_params(), max_norm=self.grad_clip)
         self.actor_opt.step()
-        self.actor_updates += 1
-        return {
-            "actor_loss": float(tot.item()),
-            "actor_grad_norm": float(gn.item()),
-            "rl_loss": float(parts["rl"].item()),
-            "bc_loss": float(parts["bc"].item()),
-            "l_pred": float(parts["pred"].item()),
-            "l_smooth": float(parts["smooth"].item()),
-            "l_sat": float(parts["sat"].item()),
-            "mem_aux_loss": float(parts["aux"].item()),
-            "mem_geo_loss": float(parts["geo"].item()),
-            "student_frac": float((n_stud / n_rows.clamp(min=1.0)).item()),
-        }
+        with torch.no_grad():
+            return torch.stack([
+                tot.detach(), gn.float(), parts["rl"], parts["bc"], parts["pred"], parts["smooth"], parts["sat"],
+                parts["aux"], parts["geo"], n_stud / n_rows.clamp(min=1.0),
+            ])
 
     def pretrain_bc_step(self, aw: dict) -> float:
-        """Stage-1 BC warm start on teacher windows: BC + L_pred + L_smooth + observer losses (no critic)."""
+        """Stage-1 BC warm start on teacher windows: BC + L_pred + L_smooth + observer losses (no critic). Eager."""
+        self._apply_lrs()
+        self._graphs.pop("actor", None)          # eager steps below re-own the actor grads; recapture afterwards
         self.actor.train()
         bi, ts = int(aw["burn_in"]), int(aw["train_steps"])
         with torch.no_grad(), self._ac():
@@ -379,18 +455,22 @@ class TD3AgentV3:
             bc_sum = bc_sum + bc.detach() / ts
         self.actor_opt.zero_grad(set_to_none=True)
         tot.backward()
-        torch.nn.utils.clip_grad_norm_(
-            list(self.actor.parameters()) + list(self.aux_head.parameters()) + list(self.geo_head.parameters()),
-            max_norm=self.grad_clip)
-        self.actor_opt.step()
+        torch.nn.utils.clip_grad_norm_(self._actor_params(), max_norm=self.grad_clip)
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message=".*capturable=True.*")
+            self.actor_opt.step()
         self._polyak(self.actor, self.actor_target, rho=0.05)
         return float(bc_sum.item())
 
     def _polyak(self, net, target, rho: float = None):
+        """target <- (1 - rho) target + rho net, as a few multi-tensor kernels."""
         r = self.polyak_rho if rho is None else float(rho)
+        key = id(net)
+        if key not in self._pairs:
+            self._pairs[key] = (list(target.parameters()), list(net.parameters()))
+        tp, sp = self._pairs[key]
         with torch.no_grad():
-            for p, pt in zip(net.parameters(), target.parameters()):
-                pt.mul_(1.0 - r).add_(p, alpha=r)
+            torch._foreach_lerp_(tp, sp, r)
 
     # ------------------------------------------------------------------ persistence
     def actor_state_cpu(self) -> dict:
@@ -435,10 +515,10 @@ class TD3AgentV3:
             try:
                 self.actor_opt.load_state_dict(ck["actor_opt"])
                 self.critic_opt.load_state_dict(ck["critic_opt"])
-                self.set_lrs(self.lr_actor, self.lr_critic)
                 opts = True
             except (ValueError, KeyError):
                 opts = False
+        self._normalise_optimizers()             # also drops captured graphs (new optimiser state tensors)
         self.total_it = int(ck.get("total_it", 0))
         self.critic_updates = int(ck.get("critic_updates", 0))
         self.actor_updates = int(ck.get("actor_updates", 0))
