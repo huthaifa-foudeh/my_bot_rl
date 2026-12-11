@@ -153,8 +153,8 @@ stopped in phase 5, but nothing was lost apart from the episodes in progress: th
 replay at 05:28–05:30. The run resumed from that save at 15:00.
 
 The logs and the shared chunk directory were in `/tmp`, which is empty again after WSL restarts, so the night's
-logs were lost. The per-episode results survived in `training_report_v3.json`; the phase-5 numbers in section 5.2 come
-from there. Since then the logs go to `~/train_logs/rl_v3_logs` (`V3_LOG_DIR`). Before a long run, pause Windows
+logs were lost. `training_report_v3.json` keeps the last 400 episodes (learner and workers), so the end of the night
+survived there; the phase-5 numbers in section 5.2 come from it. Since then the logs go to `~/train_logs/rl_v3_logs` (`V3_LOG_DIR`). Before a long run, pause Windows
 updates.
 
 ## 5. Results
@@ -366,9 +366,10 @@ review's memory features (visit counts), not the teacher.
 phase-5 courses in the logs, the mean path is 13.4 m (phase 4: about 11 m), and 40 % of the routes are 14 m or longer
 (phase 4: 12 %). In phase 4 the student reached the goal on only 12 % of those long routes.
 
-- **03:02–05:30.** w0 reached the goal in 16 of 117 episodes (14 %), and the noisy workers in 66 of 283 (23 %).
-  There was no rise: in blocks of 20 w0 episodes, the goal was reached 4, 3, 4, 0, 4 and 1 time (the last block had
-  17 episodes).
+- **03:02–05:30.** w0 drove about 150 phase-5 episodes before the restart. The report kept the last 400 episodes
+  (section 4.4): the last 117 of w0's and 283 of the workers'. In those, w0 reached the goal 16 times (14 %) and the
+  noisy workers 66 times (23 %). There was no rise: in blocks of 20 w0 episodes, the goal was reached 4, 3, 4, 0, 4
+  and 1 time (the last block had 17 episodes).
 - **How the episodes ended.** Of the 117 w0 episodes, 97 ended in a novelty cut and 4 in a rollover. Of the 318
   failed student episodes, only 6 ended within 2 m of the goal; on average they ended 6.4 m away.
 - **After the restart (section 4.4), 15:02–15:43.** Nothing changed: w0 reached the goal in 8 of 47 episodes (17 %)

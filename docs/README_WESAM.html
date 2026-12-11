@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stereo v3 · guide for Wesam · my_bot_rl</title>
+<style>
+:root {
+  --bg: #f5f7fa; --paper: #ffffff; --ink: #1b2330; --muted: #5d6878; --line: #dfe4ec; --soft: #f1f4f8;
+  --accent: #1565c0; --accent-soft: #e7f0fb;
+  --kept: #2f6fd6; --kept-bg: #e9f1fe;
+  --changed: #b06a06; --changed-bg: #fdf3e1;
+  --added: #1d8f4e; --added-bg: #e5f5eb;
+  --bad: #c03636; --bad-bg: #fcebeb;
+  --code-bg: #111821; --code-ink: #e6edf3;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1318; --paper: #151c24; --ink: #e4e9f0; --muted: #9ba6b5; --line: #2a3441; --soft: #1a222c;
+    --accent: #64aef0; --accent-soft: #17293b;
+    --kept: #74a6f6; --kept-bg: #172539;
+    --changed: #e9a540; --changed-bg: #2c2313;
+    --added: #52c98a; --added-bg: #13291d;
+    --bad: #f07a7a; --bad-bg: #2f1818;
+    --code-bg: #0a0f14; --code-ink: #e6edf3;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.62 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Arabic", Tahoma, sans-serif;
+}
+a { color: var(--accent); }
+.wrap { max-width: 1060px; margin: 0 auto; padding: 0 20px 64px; }
+.hero { padding: 44px 0 18px; }
+.kicker { font-size: 13px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); font-weight: 650; }
+h1 { font-size: 34px; line-height: 1.2; margin: 10px 0 12px; letter-spacing: -.01em; }
+.lede { font-size: 18px; color: var(--muted); max-width: 840px; margin: 0; }
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 26px 30px; margin: 22px 0; }
+h2 { font-size: 24px; margin: 0 0 6px; letter-spacing: -.005em; }
+h2 .n { color: var(--muted); font-weight: 500; margin-right: 10px; }
+h3 { font-size: 18px; margin: 26px 0 8px; }
+.intro { color: var(--muted); margin: 0 0 16px; }
+p { margin: 10px 0; }
+ul, ol { padding-left: 22px; margin: 8px 0; }
+li { margin: 5px 0; }
+.ar { direction: rtl; text-align: right; }
+.ar ul, .ar ol { padding-left: 0; padding-right: 22px; }
+.ar h2 .n { margin-right: 0; margin-left: 10px; }
+.ar code { direction: ltr; unicode-bidi: isolate; }
+nav.toc { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; margin: 8px 0 0; }
+nav.toc a {
+  display: block; padding: 10px 14px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px;
+  text-decoration: none; color: var(--ink); font-weight: 600; font-size: 15px;
+}
+nav.toc a span { color: var(--muted); margin-right: 8px; font-weight: 500; }
+nav.toc a:hover { border-color: var(--accent); }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; margin: 14px 0; }
+.stat { border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; background: var(--soft); }
+.stat h4 { margin: 10px 0 4px; font-size: 16px; }
+.stat p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.chip { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .03em; white-space: nowrap; }
+.ok, .add { background: var(--added-bg); color: var(--added); }
+.wip, .chg { background: var(--changed-bg); color: var(--changed); }
+.bad { background: var(--bad-bg); color: var(--bad); }
+.kept { background: var(--kept-bg); color: var(--kept); }
+.phases { display: flex; gap: 5px; margin: 16px 0 6px; }
+.phases div {
+  flex: 1; text-align: center; padding: 8px 2px; border-radius: 8px; font-size: 13.5px; font-weight: 700;
+  background: var(--soft); color: var(--muted); border: 1px solid var(--line);
+}
+.phases .p-ok { background: var(--added-bg); color: var(--added); border-color: transparent; }
+.phases .p-now { background: var(--changed-bg); color: var(--changed); border: 1px dashed var(--changed); }
+.phases small { display: block; font-weight: 500; font-size: 11.5px; }
+.small { font-size: 13.5px; color: var(--muted); }
+.note { border-left: 4px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 10px 10px 0; margin: 14px 0; font-size: 15px; }
+.note.warn { border-color: var(--changed); background: var(--changed-bg); }
+.note.good { border-color: var(--added); background: var(--added-bg); }
+.tbl { overflow-x: auto; margin: 12px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); background: var(--soft); }
+tr.group td { background: var(--soft); font-weight: 700; font-size: 12.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+td .chip { margin-bottom: 4px; }
+code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace; font-size: .88em;
+  background: var(--soft); border: 1px solid var(--line); padding: 0 5px; border-radius: 5px;
+}
+pre { position: relative; background: var(--code-bg); color: var(--code-ink); padding: 14px 16px; border-radius: 10px; overflow-x: auto; margin: 10px 0 16px; }
+pre code { background: none; border: 0; padding: 0; font-size: 13.5px; line-height: 1.55; color: inherit; }
+pre .c { color: #8d9aab; }
+button.copy {
+  position: absolute; top: 8px; right: 8px; font: 600 12px system-ui, sans-serif; color: #cfd8e3;
+  background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .2); border-radius: 6px; padding: 3px 9px; cursor: pointer;
+}
+button.copy:hover { background: rgba(255, 255, 255, .16); }
+.steps { counter-reset: s; list-style: none; padding-left: 0; }
+.steps > li { counter-increment: s; position: relative; padding-left: 46px; margin: 18px 0; }
+.steps > li::before {
+  content: counter(s); position: absolute; left: 0; top: 0; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--accent); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 14px;
+}
+.steps > li > b:first-child { display: block; margin-bottom: 2px; font-size: 16.5px; }
+.why { display: grid; gap: 16px; margin-top: 12px; }
+.why .item { border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
+.why .item h3 { margin: 0 0 8px; font-size: 17.5px; }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13.5px; color: var(--muted); margin: 6px 0 0; }
+.legend span::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1.5px solid; }
+.legend .lk::before { background: var(--kept-bg); border-color: var(--kept); }
+.legend .lc::before { background: var(--changed-bg); border-color: var(--changed); }
+.legend .la::before { background: var(--added-bg); border-color: var(--added); }
+.legend .li::before { background: var(--paper); border-color: var(--muted); }
+figure { margin: 16px 0; }
+figcaption { font-size: 13.5px; color: var(--muted); margin-top: 6px; }
+svg.dg { width: 100%; height: auto; display: block; }
+.dg text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 13.5px; fill: var(--ink); }
+.dg .t { font-weight: 650; }
+.dg .s { font-size: 11.5px; fill: var(--muted); }
+.dg .chgt { fill: var(--changed); font-weight: 650; }
+.dg .addt { fill: var(--added); font-weight: 650; }
+.dg .bk { fill: var(--kept-bg); stroke: var(--kept); stroke-width: 1.5; }
+.dg .bc { fill: var(--changed-bg); stroke: var(--changed); stroke-width: 1.5; }
+.dg .ba { fill: var(--added-bg); stroke: var(--added); stroke-width: 1.5; }
+.dg .bb { fill: var(--bad-bg); stroke: var(--bad); stroke-width: 1.5; }
+.dg .bi { fill: var(--paper); stroke: var(--muted); stroke-width: 1.2; }
+.dg .ln { stroke: var(--muted); stroke-width: 1.6; fill: none; }
+.dg .lnd { stroke: var(--muted); stroke-width: 1.4; fill: none; stroke-dasharray: 5 4; }
+.dg .ah { fill: var(--muted); }
+.dg .lane { fill: none; stroke-width: 5; stroke-linecap: round; }
+.dg .l-main { stroke: var(--kept); }
+.dg .l-v3 { stroke: var(--changed); }
+.dg .l-you { stroke: var(--added); }
+.dg .dot { stroke: var(--paper); stroke-width: 2.5; }
+.dg .d-ok { fill: var(--added); }
+.dg .d-wip { fill: var(--changed); }
+.dg .d-bad { fill: var(--bad); }
+.dg .d-n { fill: var(--muted); }
+.dg .d-main { fill: var(--kept); }
+dl.gloss { display: grid; grid-template-columns: max-content 1fr; gap: 8px 18px; margin: 10px 0 0; }
+dl.gloss dt { font-weight: 700; }
+dl.gloss dd { margin: 0; color: var(--ink); }
+footer { color: var(--muted); font-size: 13.5px; text-align: center; margin-top: 30px; }
+@media (max-width: 760px) {
+  .card { padding: 20px 18px; }
+  h1 { font-size: 28px; }
+  dl.gloss { grid-template-columns: 1fr; }
+  dl.gloss dd { margin-bottom: 8px; }
+}
+@media print {
+  body { background: #fff; }
+  nav.toc, button.copy { display: none; }
+  .card { break-inside: avoid-page; border-color: #ccc; }
+  pre { white-space: pre-wrap; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">my_bot_rl · branch stereo-mlp · state on 11 Dec 2026, 17:35</div>
+  <h1>Stereo v3: what we built from your specification, and how to work on it</h1>
+  <p class="lede">For Wesam. What changed from your design and why, why the first training diverged, where the
+  training is now, and the exact commands and rules for working on the project together. Everything here can be
+  checked in the repository. You don't need any AI tool to follow it.</p>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <a href="#ar"><span>0</span>ملخص بالعربي</a>
+  <a href="#status"><span>1</span>Where we are</a>
+  <a href="#arch"><span>2</span>The architecture</a>
+  <a href="#diff"><span>3</span>Your spec vs what runs now</a>
+  <a href="#why"><span>4</span>Why the first attempt diverged</a>
+  <a href="#results"><span>5</span>Results so far</a>
+  <a href="#setup"><span>6</span>Set up and run</a>
+  <a href="#git"><span>7</span>Working together</a>
+  <a href="#help"><span>8</span>Where you can help</a>
+  <a href="#glossary"><span>9</span>Glossary</a>
+</nav>
+
+<!-- ============================================================ 0 -->
+<section class="card ar" id="ar" lang="ar">
+  <h2><span class="n">0</span>ملخص سريع</h2>
+  <ul>
+    <li><b>شو بنينا:</b> نسخة v3 من الروبوت حسب مواصفاتك. فيها كاميرتين بدل كاميرا العمق، وشبكة stereo مجمّدة
+      بتطلّع خريطة عمق 32×32، وpolar CNN دائري للـ LiDAR، وMLP مع ذاكرة GRU. كل الشغل على الفرع
+      <code>stereo-mlp</code>.</li>
+    <li><b>شو ضل زي ما كتبته:</b> شكل الشبكات وعدد البارامترات مطابق للمواصفات بالضبط، والخطة نفسها: ندرّب
+      الـ stereo لحالها، بعدين نجمّدها، وبعدين ندرّب الـ policy على مخرجها.</li>
+    <li><b>ليش التدريب ما مشي معك:</b> الفكرة صحيحة، بس في 3 مشاكل بالمواصفات، وكل وحدة منها لحالها بتوقف التدريب:
+      <ol>
+        <li>الـ critic بيتدرّب على ذاكرة قديمة، وبنسأله عن ذاكرة جديدة. هاد أقوى سبب للـ divergence.</li>
+        <li>شبكة الـ stereo زي ما هي مكتوبة بتعلق بعيد عن الـ gate: EPE 0.93 px والمطلوب 0.35 px. وفيها قفزات
+          بالـ gradient بتبيّن بالـ log كأنها divergence.</li>
+        <li>فخ NaN بالـ ground truth لما يكون بالصورة سما (عمق ∞).</li>
+      </ol></li>
+    <li><b>شو صلّحنا:</b> تعديلات صغيرة بدون ما نغيّر الإطار. القسم 3 فيه جدول بكل تعديل وسببه.</li>
+    <li><b>وين وصلنا:</b> شبكة الـ stereo نجحت (EPE 0.325 px)، والتدريب نجح بالمراحل 1 لـ 4 من 8. المرحلة 5
+      طرقها أطول وهي عالقة هلأ، وعم نجرّب حلول لمشكلة الذاكرة.</li>
+    <li><b>كيف تشتغل معنا:</b> كل واحد على فرعه، وما حدا بيكتب فوق شغل التاني. التعديلات بتدخل بـ pull request،
+      وما بندمج على <code>main</code> إلا لما نتفق نحنا الاثنين. الأوامر كاملة بالقسمين 6 و 7.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ 1 -->
+<section class="card" id="status">
+  <h2><span class="n">1</span>Where we are</h2>
+  <p class="intro">State on 11 December 2026 at 17:35. Training is still running. The up-to-date log is
+  <code>docs/EXPERIMENTS_V3.md</code>.</p>
+  <div class="grid3">
+    <div class="stat"><span class="chip ok">PASSED</span><h4>Stage 0: the stereo network</h4>
+      <p>EPE 0.325 px on test courses it never saw (gate ≤ 0.35). 1.2 ms per frame on the GPU, about 19 ms on one
+      CPU thread.</p></div>
+    <div class="stat"><span class="chip ok">PASSED</span><h4>RL phases 1–4 of 8</h4>
+      <p>The two caves took under 2 hours of learning. The first maze took 80 minutes, and the second took 7 hours.</p></div>
+    <div class="stat"><span class="chip bad">STUCK</span><h4>Phase 5: longer mazes</h4>
+      <p>The learner reaches the goal in about 10 % of its episodes (gate: 50 %). Since 15:45 we have been testing an
+      explicit memory of the places it has visited. No gain so far.</p></div>
+  </div>
+  <div class="phases" role="img" aria-label="Curriculum: phases 1 to 4 passed, phase 5 in progress">
+    <div class="p-ok">P1<small>cave ✓</small></div>
+    <div class="p-ok">P2<small>cave ✓</small></div>
+    <div class="p-ok">P3<small>maze ✓</small></div>
+    <div class="p-ok">P4<small>maze ✓</small></div>
+    <div class="p-now">P5<small>maze · now</small></div>
+    <div>P6<small>maze</small></div>
+    <div>P7<small>maze</small></div>
+    <div>P8<small>maze</small></div>
+  </div>
+  <p class="small">How the phases map to your stages:</p>
+  <ul class="small">
+    <li>Your stage 1 is P1–P2. A phase passes at ≥ 80 % success over 25 episodes.</li>
+    <li>Your stage 3 is P3–P7. A phase passes at ≥ 50 % over 100 episodes.</li>
+    <li>Your stage 4 comes after P7: P5–P8 mixed, with the A* teacher.</li>
+  </ul>
+  <figure>
+    <svg class="dg" viewBox="0 0 1000 118" role="img" aria-label="Timeline of the training run">
+      <line class="ln" x1="28" y1="56" x2="972" y2="56"/>
+      <g text-anchor="middle">
+        <circle class="dot d-n" cx="50" cy="56" r="8"/><text class="s" x="50" y="34">10 Dec 16:23</text><text x="50" y="84">RL starts</text>
+        <circle class="dot d-ok" cx="162" cy="56" r="8"/><text class="s" x="162" y="34">17:50</text><text x="162" y="84">Phase 1 ✓</text>
+        <circle class="dot d-ok" cx="275" cy="56" r="8"/><text class="s" x="275" y="34">18:34</text><text x="275" y="84">Phase 2 ✓</text>
+        <circle class="dot d-ok" cx="387" cy="56" r="8"/><text class="s" x="387" y="34">19:54</text><text x="387" y="84">Phase 3 ✓</text>
+        <circle class="dot d-ok" cx="500" cy="56" r="8"/><text class="s" x="500" y="34">11 Dec 03:02</text><text x="500" y="84">Phase 4 ✓</text><text class="s" x="500" y="102">after 7 h</text>
+        <circle class="dot d-bad" cx="612" cy="56" r="8"/><text class="s" x="612" y="34">05:30</text><text x="612" y="84">PC restarted</text><text class="s" x="612" y="102">by Windows Update</text>
+        <circle class="dot d-n" cx="725" cy="56" r="8"/><text class="s" x="725" y="34">15:00</text><text x="725" y="84">Resumed</text>
+        <circle class="dot d-wip" cx="837" cy="56" r="8"/><text class="s" x="837" y="34">15:45</text><text x="837" y="84">Visit features</text><text class="s" x="837" y="102">switched on</text>
+        <circle class="dot d-bad" cx="950" cy="56" r="8"/><text class="s" x="950" y="34">17:35</text><text x="950" y="84">Phase 5</text><text class="s" x="950" y="102">still stuck</text>
+      </g>
+    </svg>
+    <figcaption>The training run so far (not to scale). At 05:30 Windows Update restarted the PC. The learner had
+    saved 2 minutes earlier, so nothing was lost.</figcaption>
+  </figure>
+</section>
+
+<!-- ============================================================ 2 -->
+<section class="card" id="arch">
+  <h2><span class="n">2</span>The architecture</h2>
+  <p class="intro">Your design, as it runs now. The colours show what we kept, what we changed and what we added.</p>
+  <figure>
+    <svg class="dg" viewBox="0 0 1000 515" role="img" aria-label="v3 network: two cameras, stereo network, three encoders, fusion MLP, action head, GRU memory and twin critic">
+      <defs>
+        <marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+      <!-- row 1: cameras -> stereo -> visual -->
+      <rect class="bi" x="12" y="24" width="160" height="66" rx="10"/>
+      <text class="t" x="92" y="51" text-anchor="middle">Two cameras</text>
+      <text class="s" x="92" y="71" text-anchor="middle">128×128, 14 cm apart</text>
+      <path class="ln" d="M172,57 H196" marker-end="url(#m1)"/>
+      <rect class="bc" x="198" y="24" width="178" height="66" rx="10"/>
+      <text class="t" x="287" y="46" text-anchor="middle">Stereo network</text>
+      <text class="s" x="287" y="64" text-anchor="middle">frozen · 123,345 params</text>
+      <text class="s" x="287" y="80" text-anchor="middle">→ depth map Z̃ 32×32</text>
+      <path class="ln" d="M376,57 H400" marker-end="url(#m1)"/>
+      <rect class="bk" x="402" y="24" width="168" height="66" rx="10"/>
+      <text class="t" x="486" y="51" text-anchor="middle">Visual encoder</text>
+      <text class="s" x="486" y="71" text-anchor="middle">3 convs → 256</text>
+      <!-- row 2: polar -->
+      <rect class="bi" x="12" y="118" width="364" height="66" rx="10"/>
+      <text class="t" x="194" y="145" text-anchor="middle">LiDAR 256 rays + goal + tilt</text>
+      <text class="s" x="194" y="165" text-anchor="middle">drawn on one 256-bin ring → polar tensor 3×256</text>
+      <path class="ln" d="M376,151 H400" marker-end="url(#m1)"/>
+      <rect class="bk" x="402" y="118" width="168" height="66" rx="10"/>
+      <text class="t" x="486" y="145" text-anchor="middle">Circular 1-D CNN</text>
+      <text class="s" x="486" y="165" text-anchor="middle">→ 192 · no seam at 0°</text>
+      <!-- row 3: dynamics -->
+      <rect class="bi" x="12" y="212" width="364" height="66" rx="10"/>
+      <text class="t" x="194" y="239" text-anchor="middle">Proprio 16 · <tspan class="addt">visit 6</tspan> · <tspan class="chgt">log goal distance 1</tspan></text>
+      <text class="s" x="194" y="259" text-anchor="middle">visit = added on 11 Dec · distance = review fix</text>
+      <path class="ln" d="M376,245 H400" marker-end="url(#m1)"/>
+      <rect class="bc" x="402" y="212" width="168" height="66" rx="10"/>
+      <text class="t" x="486" y="239" text-anchor="middle">Dynamics encoder</text>
+      <text class="s" x="486" y="259" text-anchor="middle">→ 64 · 7 more inputs</text>
+      <!-- row 4: memory -->
+      <rect class="bi" x="12" y="306" width="364" height="66" rx="10"/>
+      <text class="t" x="194" y="333" text-anchor="middle">Memory h from the previous step</text>
+      <text class="s" x="194" y="353" text-anchor="middle">128-D GRU state</text>
+      <!-- concatenation -->
+      <rect class="bi" x="598" y="24" width="38" height="348" rx="9"/>
+      <text class="t" x="617" y="198" text-anchor="middle" transform="rotate(-90 617 198)">concatenate → 640</text>
+      <path class="ln" d="M570,57 H596" marker-end="url(#m1)"/>
+      <path class="ln" d="M570,151 H596" marker-end="url(#m1)"/>
+      <path class="ln" d="M570,245 H596" marker-end="url(#m1)"/>
+      <path class="ln" d="M376,339 H596" marker-end="url(#m1)"/>
+      <!-- fusion, head, GRU -->
+      <rect class="bk" x="664" y="128" width="164" height="110" rx="10"/>
+      <text class="t" x="746" y="166" text-anchor="middle">Fusion MLP</text>
+      <text class="s" x="746" y="186" text-anchor="middle">640 → 512</text>
+      <text class="s" x="746" y="203" text-anchor="middle">2 residual blocks → 256</text>
+      <path class="ln" d="M636,183 H662" marker-end="url(#m1)"/>
+      <rect class="bk" x="852" y="92" width="146" height="82" rx="10"/>
+      <text class="t" x="925" y="118" text-anchor="middle">Action head</text>
+      <text class="s" x="925" y="138" text-anchor="middle">10 × (speed, steer)</text>
+      <text class="s" x="925" y="155" text-anchor="middle">first 3 driven = 0.3 s</text>
+      <path class="ln" d="M828,165 L850,140" marker-end="url(#m1)"/>
+      <rect class="bk" x="852" y="196" width="146" height="66" rx="10"/>
+      <text class="t" x="925" y="223" text-anchor="middle">GRU cell</text>
+      <text class="s" x="925" y="243" text-anchor="middle">→ new memory h (128)</text>
+      <path class="ln" d="M828,205 L850,222" marker-end="url(#m1)"/>
+      <!-- memory feedback -->
+      <path class="lnd" d="M925,262 V392 H194 V376" marker-end="url(#m1)"/>
+      <text class="s" x="520" y="386" text-anchor="middle">used at the next step, 0.3 s later</text>
+      <!-- robot summary and critic -->
+      <rect class="bi" x="12" y="414" width="610" height="92" rx="10"/>
+      <text class="t" x="30" y="440">What runs on the robot</text>
+      <text class="s" x="30" y="460">cameras → stereo → three encoders → fusion → action head, plus the GRU memory</text>
+      <text class="s" x="30" y="478">2,253,381 parameters. Your spec: 2,225,589. The difference: the 3×3 stereo refinement</text>
+      <text class="s" x="30" y="495">(+27,344) and the 7 extra dynamics inputs (+448).</text>
+      <rect class="bk" x="652" y="414" width="346" height="92" rx="10"/>
+      <text class="t" x="825" y="438" text-anchor="middle">Twin critic (training only)</text>
+      <text class="s" x="825" y="457" text-anchor="middle">same inputs + action encoder (6 → 64) → 704</text>
+      <text class="s" x="825" y="474" text-anchor="middle">→ Q goal | Q tilt | Q proximity (3 × 16 each)</text>
+      <text class="s chgt" x="825" y="494" text-anchor="middle">changed: memory rebuilt by burn-in · FP32 Q heads</text>
+    </svg>
+    <div class="legend"><span class="lk">as in your specification</span><span class="lc">changed after the review</span><span class="la">added during training</span><span class="li">inputs and plumbing</span></div>
+  </figure>
+  <ul>
+    <li>Every 0.3 s the robot takes a stereo pair, a LiDAR scan, the goal position relative to itself, the IMU tilt
+      and its wheel and steering state.</li>
+    <li>The stereo network turns the pair into a 32×32 depth map, Z̃ = round(255·exp(−0.5 Z)). It is trained
+      first (Stage 0) and then frozen, so the replay stores only Z̃: 1 KiB per step.</li>
+    <li>Three encoders, the fusion MLP and the GRU produce a 1-second plan of 10 (speed, steering) pairs. The robot
+      drives the first 3 pairs (0.3 s), then plans again.</li>
+    <li>The twin critic exists only in training. It scores the plan with three 16-bin heads (goal, tilt and
+      proximity), as in v2.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ 3 -->
+<section class="card" id="diff">
+  <h2><span class="n">3</span>Your spec vs what runs now</h2>
+  <p class="intro">Huthaifa wrote the v3 code on <code>stereo-mlp</code> with an AI coding assistant (Claude
+  Code). He started from your specification and from the review in <code>docs/specification/REVIEW.md</code>. We kept
+  your framework and changed only what blocked training. Every change is in git, and
+  <code>docs/EXPERIMENTS_V3.md</code> gives the reason for each one.</p>
+  <div class="note good"><b>Kept exactly as you wrote it:</b>
+    <ul>
+      <li>every encoder, the fusion MLP, the action head, the GRU and the twin critic. With your inputs the parameter
+        counts match yours exactly: visual 318,976 · polar 136,992 · dynamics 5,504 · fusion and head 1,519,892 ·
+        GRU 148,224 · critic 2,528,064. The inputs we added are in the table below;</li>
+      <li>training the stereo network alone, then freezing it;</li>
+      <li>storing only Z̃ in the replay;</li>
+      <li>the circular polar CNN and the three 16-bin Q heads;</li>
+      <li>stored-state burn-in for the actor;</li>
+      <li>the novelty cut, the teacher masking and the promotion gates.</li>
+    </ul></div>
+  <div class="tbl">
+    <table>
+      <thead><tr><th style="width:15%">Part</th><th style="width:22%">Your specification</th><th style="width:30%">What runs now</th><th>Why</th></tr></thead>
+      <tbody>
+        <tr class="group"><td colspan="4">Stage 0: the stereo network</td></tr>
+        <tr><td>Last feature layer</td><td>ReLU, then L2 normalisation</td>
+          <td><span class="chip chg">CHANGED</span><br>No ReLU (linear features)</td>
+          <td>With the ReLU every match score is ≥ 0, so wrong disparities no longer score low. Feature vectors near
+            zero also caused a gradient spike of 8,573, about 770× the median. Without the ReLU the largest was 48.</td></tr>
+        <tr><td>Refinement</td><td>Per pixel: it sees only that pixel's 18 numbers</td>
+          <td><span class="chip chg">CHANGED</span><br>4 residual 3×3 convs (17×17 view) + 16 left-image channels.
+            96,001 → 123,345 parameters</td>
+          <td>At close range, up to half of the left image has no match in the right camera. A single pixel cannot
+            fill that in. Test EPE went from 0.93 to 0.21 px.</td></tr>
+        <tr><td>Ground-truth pooling</td><td>25th percentile, then <code>clip</code></td>
+          <td><span class="chip chg">CHANGED</span><br>+∞ → 10 m and −∞ → 0.1 m before pooling. Every mask is
+            applied by indexing</td>
+          <td>A 4×4 block with 12 or more sky pixels gave NaN, and <code>clip</code> keeps NaN. The loss was then NaN
+            on every batch (section 4).</td></tr>
+        <tr><td>Gradient clipping</td><td>None</td>
+          <td><span class="chip add">ADDED</span><br>Clip at norm 100</td>
+          <td>Guards against the spikes above. On Gazebo data it was reached only in the first epoch.</td></tr>
+        <tr><td>Gate (a)</td><td>Depth MAE ≤ 4.5 cm over 0–2 m</td>
+          <td><span class="chip chg">CHANGED</span><br>Per band: ≤ 2 / 6 / 20 cm for 0.24–0.6 / 0.6–1.2 /
+            1.2–2 m</td>
+          <td>A disparity error grows with Z² in depth. At the EPE gate it is about 2 cm at 0.5 m but 36 cm at 2 m,
+            so gate (a) cannot be met together with the EPE gate.</td></tr>
+        <tr><td>Training data</td><td>Gazebo pairs</td>
+          <td><span class="chip add">ADDED</span><br>50,045 pairs from 294 courses. Each course has its own wall
+            textures, and the lighting is random. The split is by course</td>
+          <td>Plain grey walls give stereo nothing to match, and a fixed light would be learned as a shortcut.</td></tr>
+        <tr class="group"><td colspan="4">Reinforcement learning</td></tr>
+        <tr><td>Memory h at the critic</td><td>h as stored in the replay when the step was collected</td>
+          <td><span class="chip chg">CHANGED</span><br>Rebuilt by stored-state burn-in (up to 3 steps), for the
+            critic and its target</td>
+          <td>The critic must be trained on the memory the actor asks it about. This is the most likely cause of the
+            divergence (section 4).</td></tr>
+        <tr><td>Gradient from Q into the memory</td><td>Not specified</td>
+          <td><span class="chip add">ADDED</span><br>h is detached where the critic reads it in the actor loss</td>
+          <td>Otherwise the memory learns to please the critic instead of remembering.</td></tr>
+        <tr><td>Start of RL</td><td>BC, then actor and critic together</td>
+          <td><span class="chip add">ADDED</span><br>A critic-only warm-up (≥ 3,000 transitions and updates). Then
+            the actor starts with a fresh optimiser and a learning-rate ramp over 1,000 updates</td>
+          <td>An untrained critic gives random gradients that erase what BC taught.</td></tr>
+        <tr><td>Time-outs</td><td>Terminal</td>
+          <td><span class="chip chg">CHANGED</span><br>A separate <code>terminal</code> flag (goal or rollover only).
+            Time-outs and novelty cuts bootstrap</td>
+          <td>A time-out does not make the next state worthless.</td></tr>
+        <tr><td>Q precision</td><td>BF16</td>
+          <td><span class="chip chg">CHANGED</span><br>The last layer of each Q head and the TD target run in FP32</td>
+          <td>BF16 resolves only about 0.4 % of Q, and a TD error is a small difference of such values.</td></tr>
+        <tr><td>Goal distance</td><td>Only as the width of the goal Gaussian</td>
+          <td><span class="chip add">ADDED</span><br>log(1 + ‖g‖) in the dynamics input</td>
+          <td>The Gaussian's width saturates below 0.5 m and above 16 m.</td></tr>
+        <tr><td>Teacher episodes</td><td>Masked out of TD</td>
+          <td><span class="chip kept">KEPT</span><br>Each episode is flagged as a whole. BC on teacher rows is weighted
+            by their share of the batch</td>
+          <td>Teacher actions come from a different policy.</td></tr>
+        <tr><td>Explicit memory</td><td>None (GRU with 4-step BPTT)</td>
+          <td><span class="chip add">ADDED 11 DEC</span><br>6 visit features: time spent in the current 1 m cell and
+            in the cells ahead, left, right and behind, plus the novelty timer</td>
+          <td>Phases 4–5 fail by circling through places already visited. 4 steps (1.2 s) of BPTT cannot teach a long
+            memory; this was the review's suggestion. It is still being tested.</td></tr>
+        <tr class="group"><td colspan="4">Curriculum and machine</td></tr>
+        <tr><td>Stages</td><td>Stages 1–4, including an S-curve stage</td>
+          <td><span class="chip chg">CHANGED</span><br>Mapped onto our 8 phases (section 1). The gates are yours</td>
+          <td>Our courses have no S-curve stage.</td></tr>
+        <tr><td>A* teacher in stage 3</td><td>None</td>
+          <td><span class="chip wip">TRIED, OFF</span><br>Ran for 3 h in phase 4. Off by default</td>
+          <td>Its effect was unclear. Phase 4 passed half an hour after it was turned off.</td></tr>
+        <tr><td>Hardware</td><td>RTX 3070, BF16</td>
+          <td><span class="chip chg">CHANGED</span><br>GTX 1660 Ti 6 GB in FP32. One learner and 3 workers, each with
+            its own Gazebo. CUDA graphs for the updates</td>
+          <td>That is the team PC (Saad), and its card has no BF16.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================================ 4 -->
+<section class="card" id="why">
+  <h2><span class="n">4</span>Why the first attempt diverged</h2>
+  <p class="intro">We never saw your training code or logs, so here is what we could reproduce from the specification
+  itself. Each of the three problems is enough on its own to stop training. The architecture was not the problem:
+  every module, shape and parameter count checks out, and your plan is the one we use.</p>
+  <div class="why">
+    <div class="item">
+      <h3>1 · The critic is trained on old memory and asked about new memory <span class="chip bad">MOST LIKELY</span></h3>
+      <figure>
+        <svg class="dg" viewBox="0 0 1000 268" role="img" aria-label="The critic is trained with stored memory but queried with recomputed memory; fix: rebuild it the same way">
+          <defs>
+            <marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+          </defs>
+          <rect class="bi" x="12" y="16" width="300" height="72" rx="10"/>
+          <text class="t" x="162" y="43" text-anchor="middle">The replay stores the memory h</text>
+          <text class="s" x="162" y="63" text-anchor="middle">written when the step was collected,</text>
+          <text class="s" x="162" y="78" text-anchor="middle">by an older version of the actor</text>
+          <path class="ln" d="M312,52 H346" marker-end="url(#m2)"/>
+          <rect class="bi" x="348" y="16" width="290" height="72" rx="10"/>
+          <text class="t" x="493" y="43" text-anchor="middle">The critic is trained there</text>
+          <text class="s" x="493" y="65" text-anchor="middle">Q(o, h_stored, a) and its TD target</text>
+          <rect class="bi" x="12" y="112" width="300" height="72" rx="10"/>
+          <text class="t" x="162" y="139" text-anchor="middle">The actor update rebuilds h</text>
+          <text class="s" x="162" y="160" text-anchor="middle">with the current networks: h_fresh</text>
+          <path class="ln" d="M312,148 H346" marker-end="url(#m2)"/>
+          <rect class="bi" x="348" y="112" width="290" height="72" rx="10"/>
+          <text class="t" x="493" y="139" text-anchor="middle">…and asks the critic there</text>
+          <text class="s" x="493" y="161" text-anchor="middle">maximise Q(o, h_fresh, π(o, h_fresh))</text>
+          <path class="ln" d="M638,52 C662,52 660,90 682,90" marker-end="url(#m2)"/>
+          <path class="ln" d="M638,148 C662,148 660,112 682,112" marker-end="url(#m2)"/>
+          <rect class="bb" x="684" y="44" width="304" height="112" rx="10"/>
+          <text class="t" x="836" y="73" text-anchor="middle">Mismatch</text>
+          <text class="s" x="836" y="95" text-anchor="middle">The critic is never fitted where it is asked.</text>
+          <text class="s" x="836" y="113" text-anchor="middle">The actor follows its errors, and the TD target</text>
+          <text class="s" x="836" y="131" text-anchor="middle">never corrects them: Q runs away.</text>
+          <rect class="ba" x="12" y="206" width="976" height="54" rx="10"/>
+          <text class="t" x="500" y="229" text-anchor="middle">Fix in v3: the critic and its target rebuild h the same way as the actor</text>
+          <text class="s" x="500" y="248" text-anchor="middle">start from the stored memory up to 3 steps back and replay those steps with the current networks (stored-state burn-in)</text>
+        </svg>
+      </figure>
+      <p>Why we think this is the main cause: v2 trained for 8 hours with the same environment, reward and TD3 code
+      and never had a Q blow-up, and v2 trains its critic on memory rebuilt by burn-in. The memory handling is the main
+      structural change the specification makes there. Two related fixes are also in v3:</p>
+      <ul>
+        <li>the memory is detached where the critic reads it in the actor loss;</li>
+        <li>the critic trains alone for a while before the actor starts following it.</li>
+      </ul>
+    </div>
+    <div class="item">
+      <h3>2 · The stereo network as written stalls far from its gate <span class="chip wip">MEASURED</span></h3>
+      <p>We trained your stereo network exactly as specified on 20,000 synthetic stereo pairs, then the two fixed
+      variants with the same data, seed and schedule:</p>
+      <div class="tbl"><table>
+        <thead><tr><th>Held-out test set</th><th class="num">As specified</th><th class="num">No ReLU on the last layer</th><th class="num">+ 3×3 refinement (used now)</th><th class="num">Gate</th></tr></thead>
+        <tbody>
+          <tr><td>EPE (1/4-resolution px)</td><td class="num">0.935</td><td class="num">0.690</td><td class="num"><b>0.209</b></td><td class="num">≤ 0.35</td></tr>
+          <tr><td>Outliers &gt; 3 px</td><td class="num">7.95 %</td><td class="num">5.82 %</td><td class="num"><b>0.28 %</b></td><td class="num">≤ 4 %</td></tr>
+          <tr><td>Depth MAE up to 2 m</td><td class="num">10.8 cm</td><td class="num">8.0 cm</td><td class="num"><b>2.5 cm</b></td><td class="num">≤ 4.5 cm</td></tr>
+          <tr><td>Largest gradient norm in one batch</td><td class="num">8,573</td><td class="num">48</td><td class="num">57</td><td class="num"></td></tr>
+          <tr><td>Gates passed</td><td class="num">latency only</td><td class="num">latency only</td><td class="num"><b>all</b></td><td class="num"></td></tr>
+        </tbody>
+      </table></div>
+      <p>In epoch 4, one batch had a gradient norm of 8,573, about 770 times the median. The loss and the error jumped,
+      and it took two epochs to recover. In a training log, that looks like divergence. There are two causes:</p>
+      <ul>
+        <li>The ReLU before the L2 normalisation makes every match score ≥ 0. It also multiplies the gradient of a
+          near-zero feature vector by 1/‖f‖.</li>
+        <li>A per-pixel refinement cannot fill the strip of the left image that has no match in the right camera.
+          That strip is up to half the image at 0.24 m.</li>
+      </ul>
+    </div>
+    <div class="item">
+      <h3>3 · A NaN trap in the ground truth <span class="chip wip">MEASURED</span></h3>
+      <p>Gazebo returns +∞ where a ray hits nothing, such as the sky above 1 m walls. Then:</p>
+      <ol>
+        <li>The 25th percentile of a 4×4 block with 12 or more +∞ pixels is NaN.</li>
+        <li><code>clip</code> keeps the NaN.</li>
+        <li>A loss masked by multiplication is then NaN on every batch, because 0 × NaN = NaN.</li>
+      </ol>
+      <p>If your run printed <code>nan</code>, check this first.</p>
+<pre><code>np.percentile([0.5, 0.6, 0.7] + [np.inf] * 13, 25)   # -> nan
+np.nan * 0                                            # -> nan  (the mask does not help)</code></pre>
+      <p><b>Fix:</b> replace +∞ with 10 m and −∞ with 0.1 m before pooling, and apply every mask by indexing.</p>
+    </div>
+  </div>
+  <p class="small">The full review, with every measurement and the scripts to repeat them, is in
+  <code>docs/specification/REVIEW.md</code> and <code>tools/stereo_check/</code>.</p>
+</section>
+
+<!-- ============================================================ 5 -->
+<section class="card" id="results">
+  <h2><span class="n">5</span>Results so far</h2>
+  <h3>Stage 0: the stereo network on Gazebo test courses it never saw</h3>
+  <p>The network started from the weights trained on synthetic pairs. It then trained for 40 epochs on the Gazebo
+  pairs (34 minutes), and was tested on the 4,766 pairs of the test courses.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Metric</th><th class="num">Result</th><th class="num">Gate</th><th>Passed</th></tr></thead>
+    <tbody>
+      <tr><td>EPE of Z̃ (1/4-resolution px)</td><td class="num">0.325</td><td class="num">≤ 0.35</td><td><span class="chip ok">yes</span></td></tr>
+      <tr><td>Outliers &gt; 3 px</td><td class="num">1.1 %</td><td class="num">≤ 4 %</td><td><span class="chip ok">yes</span></td></tr>
+      <tr><td>exp(−0.5 Z) MAE</td><td class="num">0.0221</td><td class="num">≤ 0.025</td><td><span class="chip ok">yes</span></td></tr>
+      <tr><td>Latency, batch 1, FP32, GTX 1660 Ti</td><td class="num">1.2 ms</td><td class="num">≤ 2.5 ms</td><td><span class="chip ok">yes</span></td></tr>
+      <tr><td>Depth MAE, 0.24–0.6 m</td><td class="num">1.97 cm</td><td class="num">≤ 2 cm</td><td><span class="chip ok">yes, just</span></td></tr>
+      <tr><td>Depth MAE, 0.6–1.2 m</td><td class="num">5.5 cm</td><td class="num">≤ 6 cm</td><td><span class="chip ok">yes</span></td></tr>
+      <tr><td>Depth MAE, 1.2–2 m</td><td class="num">13.4 cm</td><td class="num">≤ 20 cm</td><td><span class="chip ok">yes</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Reinforcement learning, phase by phase</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Phase</th><th>Passed at</th><th>Time in phase</th><th class="num">Learner episodes (success)</th><th class="num">Worker episodes (success)</th></tr></thead>
+    <tbody>
+      <tr><td>P1 cave</td><td>10 Dec 17:50</td><td>66 min of learning</td><td class="num">69 (57 %)</td><td class="num">177 (56 %)</td></tr>
+      <tr><td>P2 cave</td><td>18:34</td><td>44 min</td><td class="num">50 (86 %)</td><td class="num">119 (84 %)</td></tr>
+      <tr><td>P3 maze</td><td>19:54</td><td>80 min</td><td class="num">100 (53 %)</td><td class="num">218 (52 %)</td></tr>
+      <tr><td>P4 maze</td><td>11 Dec 03:02</td><td>7 h 07 min</td><td class="num">474 (39 %)</td><td class="num">1,103 (42 %)</td></tr>
+      <tr><td>P5 maze</td><td><span class="chip bad">not yet</span></td><td>about 5 h so far</td><td class="num">about 320 (success over the last 100: 8 %)</td><td class="num">—</td></tr>
+    </tbody>
+  </table></div>
+  <p class="small">The learner (w0) drives without noise, and only its episodes count for the gates. The 3 workers add
+  exploration noise.</p>
+
+  <h3>What phases 4 and 5 taught us</h3>
+  <ul>
+    <li><b>The robot fails on long routes.</b> In phase 4, 824 of the 864 failures were novelty cuts: the robot
+      circled through places it had already visited, usually far from the goal.</li>
+    <li><b>Phase 5 has far more long routes.</b> The mean shortest path is 13.3 m (phase 4: about 11 m), and 36 % of
+      the routes are 14 m or longer (phase 4: 12 %).</li>
+  </ul>
+  <div class="tbl"><table>
+    <thead><tr><th>Shortest path to the goal</th><th class="num">&lt; 8 m</th><th class="num">8–10 m</th><th class="num">10–12 m</th><th class="num">12–14 m</th><th class="num">≥ 14 m</th></tr></thead>
+    <tbody>
+      <tr><td>Learner success in phase 4</td><td class="num">84 %</td><td class="num">51 %</td><td class="num">34 %</td><td class="num">16 %</td><td class="num">12 %</td></tr>
+      <tr><td>Share of phase-4 routes (1,512 episodes)</td><td class="num">5 %</td><td class="num">35 %</td><td class="num">34 %</td><td class="num">14 %</td><td class="num">12 %</td></tr>
+      <tr><td>Share of phase-5 routes (646 so far)</td><td class="num">17 %</td><td class="num">17 %</td><td class="num">18 %</td><td class="num">12 %</td><td class="num"><b>36 %</b></td></tr>
+    </tbody>
+  </table></div>
+  <p>The review predicted this limit. Four steps of truncated BPTT (1.2 s) cannot teach a memory that lasts many
+  seconds.</p>
+
+  <h3>What we are trying now</h3>
+  <p>Since 15:45 the network also reads 6 <b>visit features</b> (section 3). This is the review's explicit-memory
+  suggestion. The old weights were carried over with zero weights for the new inputs, so the robot started out
+  behaving exactly as before.</p>
+  <div class="note warn"><b>No gain so far (17:35).</b>
+    <ul>
+      <li><b>Learner:</b> 13 of 125 episodes reached the goal after the switch (10 %), against 8 of 49 (16 %) in the 45
+        minutes before. From 16:29 to 17:07 it did not reach the goal once in 40 episodes; since then, 5 times in 34.</li>
+      <li><b>Noisy workers:</b> 37 of 336 after the switch (11 %), against 20 of 133 (15 %) before.</li>
+    </ul>
+    We are giving it until about 18:50, three hours after the switch, when the replay will hold only data with the new
+    inputs. If it does not recover, the next options are:
+    <ul>
+      <li>go back to the state saved before the switch and try the A* teacher again;</li>
+      <li>train on longer sequences;</li>
+      <li>change how the visit features are built.</li>
+    </ul></div>
+</section>
+
+<!-- ============================================================ 6 -->
+<section class="card" id="setup">
+  <h2><span class="n">6</span>Set up and run</h2>
+  <p class="intro">Tested on Windows 11 with WSL2 (Ubuntu 24.04), ROS 2 Jazzy and Gazebo Harmonic. Native Ubuntu
+  24.04 works the same way. Run every command in an Ubuntu terminal.</p>
+  <ol class="steps">
+    <li><b>Get access to the repository</b>
+      The repository is private. Ask Huthaifa to add your GitHub account (<code>wesamjarashkh</code>), then accept
+      the invitation that GitHub sends you.</li>
+    <li><b>Check the machine</b>
+      The team PC has a GTX 1660 Ti (6 GB), 19 GB of RAM and 12 CPU threads. While training runs it uses about 1 GB
+      of GPU memory and 8 GB of RAM, but it runs four Gazebo servers at once, so the CPU matters most. Disk: about
+      6 GB for the code and the Python environment (PyTorch alone is 5 GB), plus ROS and Gazebo, plus 1 GB if you
+      collect stereo data.</li>
+    <li><b>Install ROS 2 Jazzy and Gazebo Harmonic</b>
+      Follow the official guide (docs.ros.org → Jazzy → Installation → Ubuntu, deb packages), then install:
+<pre><code>sudo apt install ros-jazzy-desktop ros-jazzy-ros-gz python3-colcon-common-extensions \
+                 python3-venv build-essential ros-jazzy-xacro python3-tk</code></pre></li>
+    <li><b>Get the code and the Python environment</b>
+<pre><code>cd ~
+git clone https://github.com/huthaifa-foudeh/my_bot_rl.git
+cd my_bot_rl
+git checkout stereo-mlp
+python3 -m venv --system-site-packages env_rl
+env_rl/bin/pip install -r environment/requirements_rl.txt   <span class="c"># PyTorch 2.6 with CUDA 12.4</span></code></pre></li>
+    <li><b>Build</b>
+<pre><code>source environment/activate_rl.sh
+(cd ros2_ws &amp;&amp; colcon build --packages-select my_bot my_bot_nav my_bot_rl)
+source environment/activate_rl.sh</code></pre>
+      <div class="note warn">ROS runs the <b>installed copy</b> of the code in <code>ros2_ws/install</code>. After
+      every code change, rebuild: <code>(cd ros2_ws &amp;&amp; colcon build --packages-select my_bot_rl)</code>.
+      Otherwise the training still runs the old code.</div></li>
+    <li><b>Run the tests</b>
+<pre><code>cd ~/my_bot_rl/ros2_ws/src/my_bot_rl
+python3 -m pytest -q test</code></pre>
+      Expected: <code>45 passed</code> with a GPU, or <code>41 passed, 4 skipped</code> without one. The tests cover
+      the parameter counts, the replay, the TD3 update, the curriculum and the visit features.</li>
+    <li><b>Start a training run</b>
+      This starts the learner and 3 workers, each with its own headless Gazebo, plus a live monitor window:
+<pre><code>cd ~/my_bot_rl
+tools/training/run_parallel_training_v3.sh                                   <span class="c"># as in phases 1–4</span>
+MY_BOT_RL_V3_VISIT_FEATURES=1 tools/training/run_parallel_training_v3.sh     <span class="c"># with the visit features, as now</span></code></pre>
+      <ul>
+        <li><b>Stop:</b> press Ctrl+C (or <code>kill -TERM</code> the script's PID) and wait for
+          <code>v3 training stopped.</code> The learner saves the agent and the replay first, which takes up to
+          90 s.</li>
+        <li><b>Resume:</b> run the same command again. It continues from
+          <code>ros2_ws/src/my_bot_rl/checkpoints/v3/latest.pt</code>.</li>
+        <li><b>Follow the learner:</b>
+          <code>grep "v3 w0 ep" /tmp/rl_v3_logs/w0.log | tail</code>. One line per episode, with the phase, the
+          result and SR100.</li>
+      </ul>
+      <div class="note warn"><code>/tmp</code> is emptied when WSL restarts. To keep the logs, start with
+      <code>V3_LOG_DIR=~/rl_v3_logs</code>.</div></li>
+    <li><b>Optional: redo Stage 0</b>
+      The trained stereo network is already in git (<code>checkpoints/v3/stereo_v3.pt</code>), so do this only if
+      you change the stereo network. Use <b>new paths</b>, a new data folder and a new network file, so nothing that
+      exists is overwritten. Then point the training to your network with <code>MY_BOT_RL_STEREO_CKPT</code>.
+      Collection takes about 86 min with 3 servers; training takes about 34 min on a GTX 1660 Ti.
+<pre><code>cd ~/my_bot_rl/ros2_ws/src/my_bot_rl
+python3 scripts/collect_stereo_v3.py --out ~/my_bot_rl_data/stereo_mine --pairs 50000 --servers 3
+python3 scripts/train_stereo_v3.py --data ~/my_bot_rl_data/stereo_mine \
+    --out checkpoints/v3/stereo_mine.pt --init ../../../docs/specification/review_results/model_fixed.pt</code></pre></li>
+  </ol>
+
+  <h3>Options of the training script</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>NUM_WORKERS</code></td><td>3</td><td>Rollout workers next to the learner</td></tr>
+      <tr><td><code>MONITOR</code></td><td>1</td><td>0 = no live monitor window (needed when WSL cannot open windows)</td></tr>
+      <tr><td><code>GUI</code></td><td>false</td><td>true = a Gazebo window for the learner</td></tr>
+      <tr><td><code>W0_EPISODES</code> / <code>WORKER_EPISODES</code></td><td>25 / 5</td><td>Episodes per cycle before Gazebo is restarted</td></tr>
+      <tr><td><code>V3_LOG_DIR</code></td><td>/tmp/rl_v3_logs</td><td>Where the logs go</td></tr>
+      <tr><td><code>MY_BOT_RL_V3_VISIT_FEATURES</code></td><td>0</td><td>1 = the 6 visit features. They must match the checkpoint you resume from</td></tr>
+      <tr><td><code>MY_BOT_RL_V3_STAGE3_TEACHER</code></td><td>0</td><td>1 = the A* teacher also in stage 3</td></tr>
+      <tr><td><code>MY_BOT_RL_STEREO_CKPT</code></td><td>checkpoints/v3/stereo_v3.pt</td><td>Which stereo network to use</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Where things are</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>Path (under <code>ros2_ws/src/my_bot_rl/</code> unless shown)</th><th>What it is</th></tr></thead>
+    <tbody>
+      <tr><td><code>my_bot_rl/model_v3/stereo.py</code>, <code>stereo_train.py</code></td><td>The stereo network and its Stage-0 training</td></tr>
+      <tr><td><code>my_bot_rl/model_v3/encoders.py</code>, <code>networks.py</code></td><td>The encoders, the actor with the GRU, the twin critic</td></tr>
+      <tr><td><code>my_bot_rl/agent/td3_v3.py</code></td><td>The TD3 learner: burn-in, BC, CUDA graphs, checkpoints</td></tr>
+      <tr><td><code>my_bot_rl/agent/replay_v3.py</code></td><td>The episode replay (32×32 uint8 depth, training windows)</td></tr>
+      <tr><td><code>my_bot_rl/agent/v3_common.py</code></td><td>The curriculum, the teacher share, one episode of driving</td></tr>
+      <tr><td><code>my_bot_rl/env/nav_env_v3.py</code></td><td>The Gazebo environment: stereo cameras, reward, novelty cut, visit features</td></tr>
+      <tr><td><code>scripts/collect_stereo_v3.py</code>, <code>train_stereo_v3.py</code></td><td>Stage 0</td></tr>
+      <tr><td><code>scripts/train_v3.py</code>, <code>worker_v3.py</code></td><td>The learner (w0) and the workers</td></tr>
+      <tr><td><code>launch/v3.launch.py</code>, <code>tools/training/run_parallel_training_v3.sh</code> (repo root)</td><td>Launching</td></tr>
+      <tr><td><code>test/test_*_v3.py</code></td><td>Unit tests</td></tr>
+      <tr><td><code>checkpoints/v3/</code></td><td>Stereo network and the actor of every passed phase (in git). Full checkpoints and the replay are not in git: ask Huthaifa for a copy</td></tr>
+      <tr><td><code>docs/EXPERIMENTS_V3.md</code>, <code>docs/specification/REVIEW.md</code> (repo root)</td><td>The experiment log and the review</td></tr>
+      <tr><td><code>tools/stereo_check/</code>, <code>tools/v3_checks/</code> (repo root)</td><td>The review's Stage-0 experiments and offline checks</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note"><b>On the team PC (Saad).</b>
+    <ul>
+      <li><b>A training run is going now.</b> Before you start anything, check with
+        <code>pgrep -af run_parallel_training_v3</code>. Never start a second run there: both would write the same
+        <code>checkpoints/v3/</code> and share <code>/tmp/rl_v3_shared_chunks</code>. A Stage-0 collection would also
+        slow the running training down.</li>
+      <li><b>Where things are:</b> its logs are in <code>~/train_logs/rl_v3_logs/</code>, and the live view is at
+        <code>http://localhost:6080/vnc.html?autoconnect=1&amp;resize=scale</code>.</li>
+      <li><b>After a restart,</b> resume with <code>bash ~/train_logs/v3_resume.sh</code>.</li>
+    </ul></div>
+</section>
+
+<!-- ============================================================ 7 -->
+<section class="card" id="git">
+  <h2><span class="n">7</span>Working together</h2>
+  <p class="intro">Rules Huthaifa and you agreed on, so that neither of us overwrites the other's work.</p>
+  <figure>
+    <svg class="dg" viewBox="0 0 1000 245" role="img" aria-label="Branches: main, stereo-mlp, and your own branches, joined by pull requests">
+      <text class="t" x="12" y="46">main</text>
+      <text class="s" x="12" y="64">shared · changes only when both agree</text>
+      <text class="t" x="12" y="126">stereo-mlp</text>
+      <text class="s" x="12" y="144">the v3 work (Huthaifa)</text>
+      <text class="t" x="12" y="206">wesam/&lt;topic&gt;</text>
+      <text class="s" x="12" y="224">your own branches</text>
+      <path class="lane l-main" d="M255,50 H985"/>
+      <path class="lane l-v3" d="M300,50 C330,50 330,130 360,130 H985"/>
+      <path class="lane l-you" d="M470,130 C500,130 500,210 530,210 H750 C780,210 780,130 810,130"/>
+      <path class="lane l-v3" style="stroke-dasharray: 9 8" d="M880,130 C910,130 910,50 940,50"/>
+      <circle class="dot d-main" cx="272" cy="50" r="7"/>
+      <circle class="dot d-main" cx="640" cy="50" r="7"/>
+      <circle class="dot d-wip" cx="400" cy="130" r="7"/>
+      <circle class="dot d-wip" cx="440" cy="130" r="7"/>
+      <circle class="dot d-wip" cx="610" cy="130" r="7"/>
+      <circle class="dot d-wip" cx="700" cy="130" r="7"/>
+      <circle class="dot d-wip" cx="850" cy="130" r="7"/>
+      <circle class="dot d-ok" cx="570" cy="210" r="7"/>
+      <circle class="dot d-ok" cx="640" cy="210" r="7"/>
+      <circle class="dot d-ok" cx="710" cy="210" r="7"/>
+      <text class="s" x="476" y="178" text-anchor="end">start from stereo-mlp</text>
+      <text class="s" x="796" y="178">pull request: read together, then merge</text>
+      <text class="s" x="898" y="98" text-anchor="end">merge into main only when we both agree</text>
+    </svg>
+  </figure>
+  <ol>
+    <li><b>Your own branches.</b> Create them from <code>stereo-mlp</code> and name them <code>wesam/&lt;topic&gt;</code>,
+      for example <code>wesam/stereo-calibration</code>. Push your work only there.</li>
+    <li><b>Never push to someone else's branch</b>, and never push to <code>main</code> directly.</li>
+    <li><b>Changes reach <code>stereo-mlp</code> or <code>main</code> only through a pull request</b> that both of
+      us have read and agreed on.</li>
+    <li><b>Never rewrite shared history:</b> no <code>git push --force</code> and no rebase of a pushed branch.</li>
+    <li><b>Write down what you changed and why</b> in <code>docs/EXPERIMENTS_V3.md</code>, in the same form as the
+      rest: observation → change → why → result.</li>
+    <li><b>Keep big files out of git.</b> Actor files (8.5 MB) are fine. Full checkpoints (75 MB), the replay and
+      datasets stay out.</li>
+  </ol>
+  <div class="note warn">GitHub cannot enforce these rules on a free private repository: every collaborator can
+  write to every branch. They work because we both follow them.</div>
+
+  <h3>The commands you will use</h3>
+<pre><code><span class="c"># once: your name on your commits</span>
+git config --global user.name  "Your Name"
+git config --global user.email "your-github-noreply-or-email"
+
+<span class="c"># start a topic</span>
+cd ~/my_bot_rl
+git checkout stereo-mlp
+git pull
+git checkout -b wesam/my-topic
+
+<span class="c"># save your work (as often as you like)</span>
+git status
+git add path/to/changed_file.py
+git commit -m "What changed and why"
+git push -u origin wesam/my-topic        <span class="c"># first push; later just: git push</span>
+
+<span class="c"># bring Huthaifa's latest stereo-mlp work into your branch</span>
+git fetch origin
+git merge origin/stereo-mlp
+
+<span class="c"># when it is ready: on github.com open a pull request
+#   base: stereo-mlp   &lt;-   compare: wesam/my-topic
+# and wait until we both agree before merging</span></code></pre>
+</section>
+
+<!-- ============================================================ 8 -->
+<section class="card" id="help">
+  <h2><span class="n">8</span>Where you can help</h2>
+  <p class="intro">Suggestions only. Pick one together with Huthaifa before you start.</p>
+  <div class="grid3">
+    <div class="stat"><span class="chip bad">BLOCKER</span><h4>Memory for long mazes</h4>
+      <p>Phase 5 fails on long routes. Options: longer training sequences instead of 4 steps, a better design for the
+      visit features, or a novelty rule that allows long backtracking.</p></div>
+    <div class="stat"><span class="chip wip">STEREO</span><h4>A better stereo network</h4>
+      <p>The close band (0.24–0.6 m) passes with almost no margin (1.97 cm against 2 cm). The validation error was
+      still falling at epoch 40, so more data or more epochs should help.</p></div>
+    <div class="stat"><span class="chip kept">REAL ROBOT</span><h4>Moving to the real cameras</h4>
+      <p>Calibrate and rectify the real pair to match the simulated one (128×128, 1.05 rad field of view, 0.14 m
+      apart). Then measure the latency of the stereo network and the actor on the phone.</p></div>
+  </div>
+</section>
+
+<!-- ============================================================ 9 -->
+<section class="card" id="glossary">
+  <h2><span class="n">9</span>Glossary</h2>
+  <dl class="gloss">
+    <dt>Z̃</dt><dd>The 32×32 depth map the stereo network outputs: round(255·exp(−0.5 Z)), one byte per pixel.</dd>
+    <dt>EPE</dt><dd>End-point error: the mean disparity error, in pixels of the 1/4-resolution grid.</dd>
+    <dt>Learner (w0)</dt><dd>The process that trains the networks. It also drives its own Gazebo without noise, and its episodes decide promotions.</dd>
+    <dt>Workers (w1–w3)</dt><dd>Processes that only drive, each with its own Gazebo, adding exploration noise. Their episodes feed the replay.</dd>
+    <dt>SR25 / SR100</dt><dd>The learner's success rate over its last 25 / 100 episodes in the current phase.</dd>
+    <dt>BC</dt><dd>Behaviour cloning: copying a teacher's actions. Used for the warm start, and on teacher episodes.</dd>
+    <dt>A* teacher</dt><dd>A planner that drives with SLAM and A* to show good routes. Its episodes train the actor by BC only, never the critic.</dd>
+    <dt>Burn-in</dt><dd>Replaying a few steps before a training sample to rebuild the GRU memory with the current networks.</dd>
+    <dt>BPTT</dt><dd>Backpropagation through time. Here it covers 4 steps (1.2 s), which is too short to learn a long memory.</dd>
+    <dt>Novelty cut</dt><dd>The episode ends after 90 steps without entering a new 1 m cell or getting 0.5 m closer along the path.</dd>
+    <dt>Visit features</dt><dd>6 inputs: how long the robot has spent in its current cell and in the cells next to it, plus the novelty timer.</dd>
+  </dl>
+</section>
+
+<footer>
+  Written on 11 December 2026 from branch <code>stereo-mlp</code> (commit e39e30e). The up-to-date log is
+  <code>docs/EXPERIMENTS_V3.md</code>. For anything unclear, ask Huthaifa.
+</footer>
+
+</div>
+<script>
+document.querySelectorAll("pre").forEach(function (pre) {
+  var btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "copy";
+  btn.textContent = "Copy";
+  btn.addEventListener("click", function () {
+    var code = pre.querySelector("code");
+    var text = (code ? code.innerText : pre.innerText).replace(/\s+$/, "");
+    function done() { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy"; }, 1200); }
+    function fallback() {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand("copy"); done(); } catch (e) { btn.textContent = "Select and copy"; }
+      document.body.removeChild(ta);
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, fallback);
+    } else {
+      fallback();
+    }
+  });
+  pre.appendChild(btn);
+});
+</script>
+</body>
+</html>
