@@ -31,12 +31,14 @@ import os
 import numpy as np
 import torch
 
+from ..model_v3.encoders import VISIT_DIM
+
 PROPRIO_DIM = 16
 MEM_DIM = 128
 REWARD_DIM = 48
 DEPTH_HW = 32
 
-_OBS_FIELDS = ("depth", "lidar", "goal", "tilt", "proprio", "mem", "geo_dir")
+_OBS_FIELDS = ("depth", "lidar", "goal", "tilt", "proprio", "mem", "geo_dir", "visit")
 _TR_FIELDS = ("action", "teacher_u", "reward", "done", "terminal")
 
 
@@ -52,6 +54,7 @@ class EpisodeReplayV3:
         self.proprio = np.zeros((cap, PROPRIO_DIM), dtype=np.float32)
         self.mem = np.zeros((cap, MEM_DIM), dtype=np.float16)
         self.geo_dir = np.zeros((cap, 2), dtype=np.float32)       # training-only target of L_mem,geo
+        self.visit = np.zeros((cap, VISIT_DIM), dtype=np.float32)  # network input only with visit_features on
         self.action = np.zeros((cap, 6), dtype=np.float32)
         self.teacher_u = np.zeros((cap, 20), dtype=np.float32)
         self.reward = np.zeros((cap, REWARD_DIM), dtype=np.float32)
@@ -69,8 +72,10 @@ class EpisodeReplayV3:
     # ------------------------------------------------------------------ writing
     def add_episode(self, ep: dict) -> int:
         """
-        ep: observation arrays with T + 1 rows (depth, lidar, goal, tilt, proprio, mem, optional geo_dir), transition
-        arrays with T rows (action, reward, terminal, optional teacher_u), and scalars is_teacher, phase. Returns T.
+        ep: observation arrays with T + 1 rows (depth, lidar, goal, tilt, proprio, mem, optional geo_dir and visit),
+        transition arrays with T rows (action, reward, terminal, optional teacher_u), and scalars is_teacher, phase.
+        A missing visit (a chunk from a worker older than the visit features) is stored as zeros, which real rows never
+        are (the current cell has been visited at least once). Returns T.
         """
         n_tr = int(len(ep["action"]))
         n = n_tr + 1
@@ -91,6 +96,8 @@ class EpisodeReplayV3:
         self.mem[slots] = np.asarray(ep["mem"], dtype=np.float32).astype(np.float16)
         self.geo_dir[slots] = (np.asarray(ep["geo_dir"], dtype=np.float32) if "geo_dir" in ep
                                else np.zeros((n, 2), dtype=np.float32))
+        self.visit[slots] = (np.asarray(ep["visit"], dtype=np.float32) if "visit" in ep
+                             else np.zeros((n, VISIT_DIM), dtype=np.float32))
         self.action[tr] = np.asarray(ep["action"], dtype=np.float32)
         self.teacher_u[tr] = (np.asarray(ep["teacher_u"], dtype=np.float32) if "teacher_u" in ep
                               else np.zeros((n_tr, 20), dtype=np.float32))
@@ -182,6 +189,7 @@ class EpisodeReplayV3:
             "goal": t(self.goal[idx]),
             "tilt": t(self.tilt[idx]),
             "proprio": t(self.proprio[idx]),
+            "visit": t(self.visit[idx]),
             "geo_dir": t(self.geo_dir[idx]),
             "action": t(self.action[idx]),
             "teacher_u": t(self.teacher_u[idx]),
@@ -194,23 +202,25 @@ class EpisodeReplayV3:
             "next_goal": t(self.goal[nidx]),
             "next_tilt": t(self.tilt[nidx]),
             "next_proprio": t(self.proprio[nidx]),
+            "next_visit": t(self.visit[nidx]),
             "next_geo_dir": t(self.geo_dir[nidx]),
         }
 
     # ------------------------------------------------------------------ persistence
     _ALL = ("depth", "lidar", "goal", "tilt", "proprio", "mem", "geo_dir", "action", "teacher_u", "reward", "done",
             "terminal", "is_teacher", "phase", "step", "ep_id", "valid")
+    _OPTIONAL = ("visit",)                               # newer than the first saved replays: zeros when missing
 
     def save(self, dir_path: str) -> int:
         os.makedirs(dir_path, exist_ok=True)
         if self.size == 0:
             return 0
-        for name in self._ALL:
+        for name in self._ALL + self._OPTIONAL:
             tmp_p = os.path.join(dir_path, f".{name}.tmp.npy")
             np.save(tmp_p, getattr(self, name))
             os.replace(tmp_p, os.path.join(dir_path, f"{name}.npy"))
         meta = {"capacity": self.capacity, "size": self.size, "ptr": self.ptr, "next_ep_id": self.next_ep_id,
-                "format": "replay_v3"}
+                "format": "replay_v3", "fields": list(self._ALL + self._OPTIONAL)}
         tmp_m = os.path.join(dir_path, ".meta.tmp.json")
         with open(tmp_m, "w", encoding="utf-8") as mf:
             json.dump(meta, mf)
@@ -231,6 +241,11 @@ class EpisodeReplayV3:
                 return 0
         for name in self._ALL:
             getattr(self, name)[:] = np.load(os.path.join(dir_path, f"{name}.npy"))
+        saved = set(meta.get("fields", ()))
+        for name in self._OPTIONAL:
+            # only if this save wrote it: code without the field may have saved over the directory since
+            fp = os.path.join(dir_path, f"{name}.npy")
+            getattr(self, name)[:] = np.load(fp) if name in saved and os.path.exists(fp) else 0
         self.size = int(meta["size"])
         self.ptr = int(meta["ptr"]) % self.capacity
         self.next_ep_id = int(meta.get("next_ep_id", int(self.ep_id.max()) + 1))

@@ -90,8 +90,11 @@ def main():
     signal.signal(signal.SIGTERM, _stop_signal)
     env = GazeboStereoNavEnvV3(max_steps_per_ep=args.max_steps, stereo_threads=0)
     log = env.get_logger()
-    agent = TD3AgentV3(lr_actor=args.lr_actor, lr_critic=args.lr_critic, device="cuda")
+    agent = TD3AgentV3(lr_actor=args.lr_actor, lr_critic=args.lr_critic, visit_features=v3.VISIT_FEATURES,
+                       device="cuda")
     replay = EpisodeReplayV3(capacity=args.replay_capacity, device="cuda")
+    if v3.VISIT_FEATURES:
+        log.info("[v3] visit features ON (MY_BOT_RL_V3_VISIT_FEATURES=1): actor and critic read the 6 visit features")
 
     H = {
         "phase": 1, "stage4": False, "stage4_eps": 0, "bc_done": False, "bc_loss": None, "teacher_eps": 0,
@@ -106,15 +109,19 @@ def main():
         except (OSError, ValueError) as exc:
             log.warn(f"report not readable ({exc}); keeping defaults")
     if os.path.exists(latest_path):
-        info = agent.load(latest_path)
+        info = agent.load(latest_path, ramp_updates=args.actor_ramp)
         n_loaded = replay.load(replay_dir)
         log.info(f"[v3] resumed agent it={info['total_it']} opts={info['opts_loaded']} replay={n_loaded:,} "
                  f"phase={H['phase']} stage4={H['stage4']} bc_done={H['bc_done']} actor_on={H['actor_enabled']}")
+        if info["migrated"]:
+            log.warn(f"[v3] visit features: latest.pt had no visit inputs; migrated (zero visit columns in the "
+                     f"dynamics encoders of actor, critic and both targets, same outputs), fresh optimisers, actor LR "
+                     f"ramp over {args.actor_ramp} actor updates")
     else:
         log.info("[v3] fresh agent (no latest.pt)")
     H["cycles"] = int(H.get("cycles", 0)) + 1
 
-    policy = RolloutPolicyV3(goal_dist_feature=True)
+    policy = RolloutPolicyV3(goal_dist_feature=True, visit_features=v3.VISIT_FEATURES)
     policy.load_state(agent.actor_state_cpu())
     metrics = {}
     lock_replay, lock_cuda, lock_state = threading.Lock(), threading.Lock(), threading.Lock()
@@ -152,7 +159,7 @@ def main():
     def save_actor_file():
         with lock_cuda:
             payload = {"format": "td3_v3", "actor": agent.actor_state_cpu(), "total_it": agent.total_it,
-                       "phase": int(H["phase"])}
+                       "phase": int(H["phase"]), "visit_features": agent.visit_features}
         tmp = actor_path + ".tmp"
         torch.save(payload, tmp)
         os.replace(tmp, actor_path)

@@ -3,7 +3,8 @@
 v3 rollout worker (w1..wN): its own Gazebo, the frozen stereo network and a copy of the actor on the CPU. Runs
 --max-episodes episodes, writes each finished episode to the shared chunk directory, and exits so the launcher can
 recycle Gazebo. The learner's state file says which phase to run and whether the stage-1 warm-up (teacher episodes)
-is still on; the actor is reloaded whenever the learner writes a new actor_v3.pt.
+is still on; the actor is reloaded whenever the learner writes a new actor_v3.pt. MY_BOT_RL_V3_VISIT_FEATURES must
+match the learner's; with it on, an actor file from before the switch loads with zero visit columns (same actions).
 """
 
 import argparse
@@ -40,11 +41,12 @@ def main():
 
     rclpy.init()
     env = GazeboStereoNavEnvV3(max_steps_per_ep=args.max_steps, stereo_threads=1)
-    policy = RolloutPolicyV3(goal_dist_feature=True)
+    policy = RolloutPolicyV3(goal_dist_feature=True, visit_features=v3.VISIT_FEATURES)
     astar = PheromoneTeacher()
     log = env.get_logger()
     last_mtime = 0.0
-    log.info(f"[v3 worker w{wid}] stereo={env.stereo_ckpt} noise={noise:.2f}")
+    log.info(f"[v3 worker w{wid}] stereo={env.stereo_ckpt} noise={noise:.2f}"
+             + (" visit_features=on" if v3.VISIT_FEATURES else ""))
     try:
         for ep_i in range(1, args.max_episodes + 1):
             st = v3.read_state()

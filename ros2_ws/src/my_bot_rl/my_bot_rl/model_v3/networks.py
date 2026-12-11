@@ -12,16 +12,18 @@ Twin critic (2,528,064 params): shared visual/polar/dynamics/action encoders (70
 outputs [Q_goal 16 | Q_tilt 16 | Q_prox 16] like v2.
 
 The call signatures match the v2 ActorNetwork / TwinCriticNetwork (depth, lidar, goal, tilt_input, proprio_input,
-mem_in), with `depth` now the 32x32 Z_tilde from the stereo net and memory a (B, 128) vector.
+mem_in), with `depth` now the 32x32 Z_tilde from the stereo net and memory a (B, 128) vector. With visit_features=True
+proprio_input is (B, 22): the 16-D proprio vector followed by the 6 visit features.
 """
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .encoders import PROPRIO_DIM, ActionEncoder, DynamicsEncoder, PolarEncoder, PolarInput, VisualEncoder
+from .encoders import PROPRIO_DIM, VISIT_DIM, ActionEncoder, DynamicsEncoder, PolarEncoder, PolarInput, VisualEncoder
 
 MEM_DIM = 128
+DYN_FIRST_WEIGHT = "perception.dyn.net.0.weight"        # the only tensor the visit inputs change (actor and critic)
 
 
 class ResPreLNBlock(nn.Module):
@@ -54,25 +56,31 @@ class Perception(nn.Module):
     """
     Visual + polar + dynamics encoders -> (B, 512) (memory is appended by the caller).
 
-    goal_dist_feature=True appends log(1 + ||g||) to the 16-D dynamics vector (review, section 5): the goal Gaussian's
-    width saturates below 0.5 m and above 16 m, so this is the only exact distance signal. It adds 64 parameters; the
-    default (False) is the spec's network.
+    The dynamics vector is [proprio 16 | visit 6 | log-distance 1]; the last two parts are optional:
+      * visit_features=True: the caller passes the 6 visit features (env/nav_env_v3.py) after the proprio vector, an
+        explicit memory of where the robot has been (the GRU's 4-step BPTT is far too short to learn one). 384 params.
+      * goal_dist_feature=True: log(1 + ||g||) is appended here (review, section 5): the goal Gaussian's width
+        saturates below 0.5 m and above 16 m, so this is the only exact distance signal. 64 params.
+    The defaults (both False) are the spec's network.
     """
 
-    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0, goal_dist_feature: bool = False):
+    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0, goal_dist_feature: bool = False,
+                 visit_features: bool = False):
         super().__init__()
         self.goal_dist_feature = bool(goal_dist_feature)
+        self.visit_features = bool(visit_features)
+        self.proprio_dim = PROPRIO_DIM + (VISIT_DIM if self.visit_features else 0)     # width the caller passes
         self.polar_in = PolarInput(alpha_lidar=alpha_lidar, c_goal=c_goal)
         self.visual = VisualEncoder()
         self.polar = PolarEncoder()
-        self.dyn = DynamicsEncoder(in_dim=PROPRIO_DIM + (1 if self.goal_dist_feature else 0))
+        self.dyn = DynamicsEncoder(in_dim=self.proprio_dim + (1 if self.goal_dist_feature else 0))
 
     def forward(self, z_tilde, lidar, goal, tilt=None, proprio=None, lidar_drop: torch.Tensor = None):
         s = self.polar_in(lidar, goal, tilt)
         if lidar_drop is not None:                       # (B,) bool: zero only the LiDAR channel (structured dropout)
             s = torch.cat([s[:, :1] * (~lidar_drop).float().view(-1, 1, 1), s[:, 1:]], 1)
         if proprio is None:
-            proprio = torch.zeros(lidar.shape[0], PROPRIO_DIM, device=lidar.device)
+            proprio = torch.zeros(lidar.shape[0], self.proprio_dim, device=lidar.device)
         proprio = proprio.float()
         if self.goal_dist_feature:
             proprio = torch.cat([proprio, torch.log1p(torch.linalg.norm(goal.float(), dim=-1, keepdim=True))], -1)
@@ -94,9 +102,10 @@ class ActorHead(nn.Module):
 
 
 class ActorV3(nn.Module):
-    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0, goal_dist_feature: bool = False):
+    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0, goal_dist_feature: bool = False,
+                 visit_features: bool = False):
         super().__init__()
-        self.perception = Perception(alpha_lidar, c_goal, goal_dist_feature)
+        self.perception = Perception(alpha_lidar, c_goal, goal_dist_feature, visit_features)
         self.fusion = FusionMLP(640, 512, 256, n_blocks=2, out_ln=True)
         self.head = ActorHead()
         self.observer = nn.GRUCell(256, MEM_DIM)
@@ -122,9 +131,10 @@ class TwinCriticV3(nn.Module):
     its value, and the TD error is a small difference of such values.
     """
 
-    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0, goal_dist_feature: bool = False):
+    def __init__(self, alpha_lidar: float = 0.5, c_goal: float = 4.0, goal_dist_feature: bool = False,
+                 visit_features: bool = False):
         super().__init__()
-        self.perception = Perception(alpha_lidar, c_goal, goal_dist_feature)
+        self.perception = Perception(alpha_lidar, c_goal, goal_dist_feature, visit_features)
         self.act = ActionEncoder()
         self.q1 = nn.Sequential(FusionMLP(704, 512, 256, n_blocks=1, out_ln=False), nn.Linear(256, 48))
         self.q2 = nn.Sequential(FusionMLP(704, 512, 256, n_blocks=1, out_ln=False), nn.Linear(256, 48))
@@ -148,3 +158,31 @@ class TwinCriticV3(nn.Module):
     def q1_only(self, depth, lidar_ranges, goal_input, a_exec, tilt_input=None, proprio_input=None, mem_in=None):
         return self._head_fp32(self.q1, self._z(depth, lidar_ranges, goal_input, a_exec, tilt_input, proprio_input,
                                                 mem_in))
+
+
+def add_visit_columns(state: dict, net: nn.Module) -> tuple:
+    """
+    Fit an ActorV3 / TwinCriticV3 state dict saved without visit inputs to `net` built with visit_features=True:
+    zero input columns for the 6 visit features go after the 16 proprio columns of the dynamics encoder's first Linear
+    (order [proprio | visit | log-distance]), so the migrated net gives the old outputs whatever the visit values, and
+    training then grows the new columns from zero. Returns (state, migrated); a state that already fits is unchanged.
+    """
+    w = state.get(DYN_FIRST_WEIGHT)
+    want = tuple(net.perception.dyn.net[0].weight.shape)
+    if w is None or tuple(w.shape) == want:
+        return state, False
+    if not (net.perception.visit_features and w.shape[0] == want[0] and w.shape[1] + VISIT_DIM == want[1]):
+        raise ValueError(f"saved dynamics input {tuple(w.shape)} does not fit this net's {want} (visit_features="
+                         f"{net.perception.visit_features}): only a net saved without the visit inputs migrates, to "
+                         f"one with them")
+    state = dict(state)
+    zeros = w.new_zeros(w.shape[0], VISIT_DIM)
+    state[DYN_FIRST_WEIGHT] = torch.cat([w[:, :PROPRIO_DIM], zeros, w[:, PROPRIO_DIM:]], 1)
+    return state, True
+
+
+def load_state_migrating(net: nn.Module, state: dict) -> bool:
+    """net.load_state_dict(state) (strict), with add_visit_columns first; True if the state was migrated."""
+    state, migrated = add_visit_columns(state, net)
+    net.load_state_dict(state)
+    return migrated

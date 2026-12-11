@@ -16,6 +16,10 @@ later stages, the 20% actor-only LiDAR dropout, starts with the mazes):
 
 Success rates count w0's deterministic student episodes only (as v2); workers add exploration noise.
 Teacher episodes never enter the TD loss; the actor imitates them through the BC term on teacher rows.
+
+Visit features (MY_BOT_RL_V3_VISIT_FEATURES=1, default 0): the actor and critic also read the env's 6 visit features
+(env/nav_env_v3.py:visit_features). Episodes always carry them (ep["visit"]), so the replay holds real ones whenever
+the flag is switched on; the learner and every worker must run with the same value.
 """
 
 import glob
@@ -30,6 +34,7 @@ CHUNK_DIR = "/tmp/rl_v3_shared_chunks"
 STATE_FILE = os.path.join(CHUNK_DIR, "v3_state.json")
 WARMUP_TEACHER_EPISODES = int(os.environ.get("MY_BOT_RL_V3_WARMUP_EPS", "12"))   # overrides for smoke tests
 BC_STEPS = int(os.environ.get("MY_BOT_RL_V3_BC_STEPS", "2000"))
+VISIT_FEATURES = os.environ.get("MY_BOT_RL_V3_VISIT_FEATURES", "0").strip() == "1"
 BC_GATE = 0.07
 STAGE4_PHASES = (5, 6, 7, 8)
 WORKER_NOISE = (0.14, 0.20, 0.26, 0.32)
@@ -118,7 +123,8 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
     """
     mode: "student" (policy + Gaussian noise), "teacher_v1" (v1 heuristic teacher drives, its 20-D plan is the
     label), "teacher_astar" (SLAM + A* teacher drives, label = its plan). The policy runs every step in all modes, so
-    the stored memory h_t is what the actor would carry along this trajectory.
+    the stored memory h_t is what the actor would carry along this trajectory. It also gets the visit features of each
+    observation (env.current_visit_feat after the reset, info["visit_feat"] after a step), read if its flag is on.
     Returns (episode dict for EpisodeReplayV3.add_episode, summary dict).
     """
     from ..env.heuristic_teacher import compute_v1_teacher_trajectory_20d
@@ -126,15 +132,17 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
     t0 = time.time()
     obs = env.reset(max_terrain_height=max_h, phase=phase)
     h0 = policy.reset()
+    visit = np.asarray(env.current_visit_feat, dtype=np.float32)
     o_depth, o_lidar, o_goal, o_tilt, o_prop = [obs[0]], [obs[1]], [obs[2]], [obs[3]], [obs[4]]
-    o_mem, o_geo = [h0], [np.asarray(env.current_geo_dir, dtype=np.float32)]
+    o_mem, o_geo, o_visit = [h0], [np.asarray(env.current_geo_dir, dtype=np.float32)], [visit]
     acts, labels, rews, terms = [], [], [], []
     if astar_teacher is not None:
         astar_teacher.reset()
     zero = np.zeros(20, dtype=np.float32)
+    zero_visit = np.zeros_like(visit)
     ret, info, step = 0.0, {"reason": "running", "goal_dist": float("nan"), "terminal": False}, 0
     for step in range(1, env.active_max_steps + 1):
-        a_pol, _, _, h_out = policy.act(obs)
+        a_pol, _, _, h_out = policy.act(obs, visit=visit)
         if mode == "teacher_v1":
             label = compute_v1_teacher_trajectory_20d(obs[1], obs[2]).astype(np.float32)
             a = label[:6] + np.random.normal(0.0, teacher_noise, size=6).astype(np.float32)
@@ -153,6 +161,7 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
         a = a.astype(np.float32)
         a[1::2] = np.clip(a[1::2], -0.62, 0.62)
         obs, r, done, info = env.step(a)
+        visit = np.asarray(info.get("visit_feat", zero_visit), dtype=np.float32)
         acts.append(a)
         labels.append(label)
         rews.append(np.asarray(r, dtype=np.float32))
@@ -164,6 +173,7 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
         o_prop.append(obs[4])
         o_mem.append(h_out)
         o_geo.append(np.asarray(info.get("geo_dir", (1.0, 0.0)), dtype=np.float32))
+        o_visit.append(visit)
         ret += float(info.get("scalar_reward", 0.0))
         if done:
             break
@@ -176,6 +186,7 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
         "proprio": np.asarray(o_prop, dtype=np.float32),
         "mem": np.asarray(o_mem, dtype=np.float16),
         "geo_dir": np.asarray(o_geo, dtype=np.float32),
+        "visit": np.asarray(o_visit, dtype=np.float32),
         "action": np.asarray(acts, dtype=np.float32),
         "teacher_u": np.asarray(labels, dtype=np.float32),
         "reward": np.asarray(rews, dtype=np.float32),

@@ -8,7 +8,8 @@ Encoders of the v3 stack (stereo depth + 1-D circular polar CNN + residual MLP):
     1-D convs (3->32 k7, ->64 k5, ->64 k5, ->32 k3, all stride 2, GroupNorm + GELU) -> 32 x 16 = 512 ->
     Linear(512 -> 192) + LayerNorm + GELU. Circular padding removes the v2 octant seam at 0 deg (rays 127|128) and
     the wrap at +-180 deg.
-  * DynamicsEncoder (5,504 params): the 16-D proprio vector -> 64 -> 64 (Linear + LayerNorm + GELU, twice).
+  * DynamicsEncoder (5,504 params): the 16-D proprio vector -> 64 -> 64 (Linear + LayerNorm + GELU, twice). The
+    optional inputs (6 visit features, the log goal distance) add 64 parameters per input to its first Linear.
   * ActionEncoder (576 params, critic only): a_exec (6) -> 64 (Linear + LayerNorm + GELU).
 
 Ring convention as in v2: bin j is at angle -pi + 2*pi*j/256, so bin 128 is dead ahead.
@@ -21,6 +22,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 PROPRIO_DIM = 16
+VISIT_DIM = 6                 # optional explicit-memory inputs, built by env/nav_env_v3.py:visit_features
 N_BINS = 256
 GN_GROUPS = 8
 

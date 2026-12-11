@@ -20,6 +20,9 @@ Reward and episode end (spec section 4 and invariant 3, with the review's time-o
     cut and the step limit are truncations: info["terminal"] is False, so the learner bootstraps through them.
   * info["geo_dir"]: unit geodesic descent direction in the robot frame at the new state (training-only target of
     L_mem,geo); env.current_geo_dir holds it for the first observation of an episode.
+  * info["visit_feat"]: the 6 visit features of the new observation (visit_features below), computed after the novelty
+    counter has counted the new cell; env.current_visit_feat holds the latest (after reset: the first observation's).
+    The env always computes them; the network reads them only with MY_BOT_RL_V3_VISIT_FEATURES=1.
 """
 
 import collections
@@ -37,6 +40,7 @@ from std_msgs.msg import Float32MultiArray
 from . import stereo_camera
 from .nav_env import GazeboPerlinNavEnv, run_gz_service
 from .reward import apply_deliberate_control, compute_step_reward
+from ..model_v3.encoders import VISIT_DIM
 from ..model_v3.stereo import StereoDepthEstimator
 from ..paths import CKPT_DIR
 from ..terrain import lighting
@@ -49,6 +53,13 @@ NOVELTY_CELL_M = 1.0
 NOVELTY_PATIENCE = 90
 NOVELTY_MIN_VISITS = 3
 NOVELTY_GEO_GAIN_M = 0.5
+VISIT_PROBE_M = 1.0                                       # neighbour probes: one novelty cell away
+VISIT_PROBE_ANGLES = (0.0, 0.5 * math.pi, -0.5 * math.pi, math.pi)   # ahead, left, right, behind (robot frame)
+# NoveltyCut counts the steps spent in a cell, not the entries, and a straight pass through a 1 m cell at the 0.35 m/s
+# reference speed takes ~10 macro-steps. A cap of 100 steps (~8 passes) keeps "how often was I there" (Tremaux: take
+# the least-used way); a cap near one pass would only say "was I there".
+VISIT_COUNT_CAP = 100
+VISIT_LOG_CAP = math.log1p(VISIT_COUNT_CAP)
 
 
 def load_stereo(path: str = STEREO_CKPT, threads: int = 1) -> StereoDepthEstimator:
@@ -94,6 +105,28 @@ class NoveltyCut:
         return self.since >= self.patience and self.visits[k] >= self.min_visits
 
 
+def visit_features(novelty: NoveltyCut, x: float, y: float, yaw: float) -> np.ndarray:
+    """
+    The (6,) float32 explicit memory of where the robot has been, from the novelty counter's 1 m cells: the actor's
+    GRU (4-step BPTT) cannot learn it, and most maze failures are novelty cuts while circling through visited cells.
+      [0]    log1p(steps spent in the current cell) / log1p(VISIT_COUNT_CAP), at most 1
+      [1..4] the same for the cell 1 m ahead, left, right and behind (heading yaw + 0, +pi/2, -pi/2, pi)
+      [5]    min(steps without novelty / patience, 1): how close the novelty cut is
+    All six lie in [0, 1]. A cell never entered reads 0, and the current cell at least log1p(1) / log1p(100) = 0.15,
+    so the all-zero rows of episodes recorded without the features stay recognisable.
+    """
+    v = novelty.visits
+
+    def level(px, py):
+        return min(math.log1p(v.get(novelty._key(px, py), 0)), VISIT_LOG_CAP) / VISIT_LOG_CAP
+
+    f = [level(x, y)]
+    for th in VISIT_PROBE_ANGLES:
+        f.append(level(x + VISIT_PROBE_M * math.cos(yaw + th), y + VISIT_PROBE_M * math.sin(yaw + th)))
+    f.append(min(novelty.since / float(novelty.patience), 1.0))
+    return np.asarray(f, dtype=np.float32)
+
+
 class GazeboStereoNavEnvV3(GazeboPerlinNavEnv):
     def __init__(self, max_steps_per_ep: int = 240, pool_size: int = 0, stereo_ckpt: str = STEREO_CKPT,
                  light_seed: int = None, stereo_threads: int = 1):
@@ -114,6 +147,7 @@ class GazeboStereoNavEnvV3(GazeboPerlinNavEnv):
         self.current_geo_dir = np.array([1.0, 0.0], dtype=np.float32)
         self._prev_cos_geo = 1.0
         self._novelty = NoveltyCut()
+        self.current_visit_feat = np.zeros(VISIT_DIM, dtype=np.float32)
         self.stereo_ms = 0.0
         self.z_pub = self.create_publisher(Image, "/rl/z_tilde", 2)   # what the policy sees (live monitor)
 
@@ -195,6 +229,7 @@ class GazeboStereoNavEnvV3(GazeboPerlinNavEnv):
         self.current_geo_dir = self._geo_dir_body()
         self._prev_cos_geo = float(self.current_geo_dir[0])
         self._novelty.reset(self.robot_x, self.robot_y, self.prev_geo_dist)
+        self.current_visit_feat = visit_features(self._novelty, self.robot_x, self.robot_y, self.robot_yaw)
         return obs
 
     def step(self, a_exec: np.ndarray):
@@ -234,6 +269,7 @@ class GazeboStereoNavEnvV3(GazeboPerlinNavEnv):
             ox, oy = self._pos_hist[0]
             is_stalled = math.hypot(self.robot_x - ox, self.robot_y - oy) < 0.12
         novelty_cut = self._novelty.update(self.robot_x, self.robot_y, curr_geo_dist)
+        visit_feat = visit_features(self._novelty, self.robot_x, self.robot_y, self.robot_yaw)
         shaping = GEO_SHAPING * (cos_geo - self._prev_cos_geo) if self.current_phase >= 3 else 0.0
 
         reward_vec, done, info = compute_step_reward(
@@ -258,7 +294,9 @@ class GazeboStereoNavEnvV3(GazeboPerlinNavEnv):
         info["has_dead_end"] = self.current_has_dead_end
         info["geo_dir"] = geo_dir
         info["geo_shaping"] = float(shaping)
+        info["visit_feat"] = visit_feat
         self.current_geo_dir = geo_dir
+        self.current_visit_feat = visit_feat
         self._prev_cos_geo = cos_geo
         self.prev_goal_dist = curr_goal_dist
         self.prev_geo_dist = curr_geo_dist

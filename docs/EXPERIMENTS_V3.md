@@ -83,6 +83,19 @@ The specification names some parts without defining them. Our definitions:
   same formula on the current phase's SR100 (`--stage3-teacher 1`). After 3 hours it showed no gain and we turned it
   off; phase 4 passed half an hour later, so its effect is unclear (section 5.2). The default is `0`, the
   specification; the option stays.
+- **Visit features (from phase 5 on, `MY_BOT_RL_V3_VISIT_FEATURES=1`).** The specification has no explicit memory.
+  The review suggested one in case the GRU's short training sequences limit the robot (`REVIEW.md`, section 5), and
+  phases 4–5 showed that they do (section 5.2).
+  - Six inputs join the dynamics vector, which becomes [proprio 16 | visit 6 | log-distance 1]:
+    - how long the robot has spent in its current 1 m cell;
+    - the same for the cells 1 m ahead, left, right and behind;
+    - how close the novelty cut is.
+  - They come from the cell counts of the novelty rule (section 3.3). These count steps, not entries, and one pass
+    through a cell takes about 10 steps. So each cell reads log(1 + steps) / log(101): 0 if the robot never entered
+    it, about 0.5 after one pass, and 1 after about 8 passes.
+  - With these inputs the robot can prefer the way it has used least, as in Trémaux's rule for mazes.
+  - They need the robot's position, which the goal input already needs.
+  - The default is `0`, the specification's network.
 
 ### 3.3 Reward and episode end
 
@@ -131,6 +144,18 @@ step, the usual value for TD3 (v2 ran about 0.3, limited by its slower learner).
 
 An episode took 70–95 s of wall time in this test, because the data collection ran at the same time. The stereo
 network takes 11–45 ms per frame on one CPU thread.
+
+### 4.4 A restart by Windows Update
+
+At 05:30 on the second night (2026-12-11), Windows Update restarted the computer by itself. It restarted it again at
+05:33 and 08:00. Windows' System log shows that `MoUsoCoreWorker.exe` started the restart on behalf of SYSTEM. The run
+stopped in phase 5, but nothing was lost apart from the episodes in progress: the learner had saved the agent and the
+replay at 05:28–05:30. The run resumed from that save at 15:00.
+
+The logs and the shared chunk directory were in `/tmp`, which is empty again after WSL restarts, so the night's
+logs were lost. The per-episode results survived in `training_report_v3.json`; the phase-5 numbers in section 5.2 come
+from there. Since then the logs go to `~/train_logs/rl_v3_logs` (`V3_LOG_DIR`). Before a long run, pause Windows
+updates.
 
 ## 5. Results
 
@@ -337,7 +362,35 @@ passes on the first window that does. Phase 4 took 7 hours, 474 w0 episodes and 
 We keep the teacher off (the specification) and watch phase 5. If phase 5 stalls in the same way, the next step is the
 review's memory features (visit counts), not the teacher.
 
-*In progress: phase 5 and the following phases will be added here.*
+**Phase 5: longer routes, and success fell to 14 %.** Phase 5's courses are longer than phase 4's. Across the 179
+phase-5 courses in the logs, the mean path is 13.4 m (phase 4: about 11 m), and 40 % of the routes are 14 m or longer
+(phase 4: 12 %). In phase 4 the student reached the goal on only 12 % of those long routes.
+
+- **03:02–05:30.** w0 reached the goal in 16 of 117 episodes (14 %), and the noisy workers in 66 of 283 (23 %).
+  There was no rise: in blocks of 20 w0 episodes, the goal was reached 4, 3, 4, 0, 4 and 1 time (the last block had
+  17 episodes).
+- **How the episodes ended.** Of the 117 w0 episodes, 97 ended in a novelty cut and 4 in a rollover. Of the 318
+  failed student episodes, only 6 ended within 2 m of the goal; on average they ended 6.4 m away.
+- **After the restart (section 4.4), 15:02–15:43.** Nothing changed: w0 reached the goal in 8 of 47 episodes (17 %)
+  and the workers in 19 of 129 (15 %).
+
+**Change at 15:45: visit features.** This was the stall we had planned for after phase 4, so we took the planned
+step: the review's explicit memory (section 3.2), not the teacher.
+
+- **The switch.** The learner stopped and saved. On loading, the checkpoint was migrated: the new inputs got weights
+  of zero, so the policy and the critic gave exactly the same outputs as before. The optimizers restarted, and the
+  actor's learning rate ramps up over 1,000 updates, as at the BC → RL switch.
+- **The older data.** The 65,000 transitions already in the replay have zeros for the new inputs. A zero input gives
+  its weights no gradient, so these rows neither train nor bias the new weights. Real rows are never all zero,
+  because the current cell reads at least 0.15.
+- **Tests.** Unit tests cover the features, the replay field, the migration (same outputs) and the CUDA-graph path
+  (`test/test_visit_features_v3.py`).
+- **First check.** Two minutes after the switch, the new weights had grown from 0 to about 3·10⁻⁴ (the proprio
+  weights average 0.13), and the losses stayed where they had been.
+- **Backup.** The state from before the switch is backed up outside the repository, in
+  `~/my_bot_rl_backups/v3_before_visit_2026-12-11/`.
+
+*In progress: the effect of the visit features on phase 5, and the phases after it.*
 
 ## 6. Reproducing
 
@@ -350,6 +403,7 @@ python3 scripts/collect_stereo_v3.py --out ~/my_bot_rl_data/stereo_v3/gazebo --p
 python3 scripts/train_stereo_v3.py --data ~/my_bot_rl_data/stereo_v3/gazebo \
     --out checkpoints/v3/stereo_v3.pt --init ../../../docs/specification/review_results/model_fixed.pt
 # v3 training: learner + 3 workers, each with its own Gazebo, plus the live monitor
+# (from phase 5 on the run uses the visit features: MY_BOT_RL_V3_VISIT_FEATURES=1, section 3.2)
 ~/my_bot_rl/tools/training/run_parallel_training_v3.sh
 ```
 

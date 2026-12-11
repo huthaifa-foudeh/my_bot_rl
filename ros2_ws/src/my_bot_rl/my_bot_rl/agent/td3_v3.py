@@ -13,6 +13,12 @@ TD3 for the v3 stack (frozen stereo -> 32x32 Z_tilde, circular polar CNN, residu
   * 4: the last Linear of each Q and the TD target run in FP32 (TwinCriticV3 does it).
   * 5: log(1 + ||g||) is appended to the dynamics vector (goal_dist_feature=True).
 
+Visit features (visit_features=True, MY_BOT_RL_V3_VISIT_FEATURES=1; off by default): the 6 visit features of each
+observation (env/nav_env_v3.py, replay field "visit") follow the proprio vector wherever it enters the actor or the
+critic, so the dynamics vector is [proprio 16 | visit 6 | log-distance 1]. A checkpoint or actor file saved without
+them loads with zero input columns for them (networks.add_visit_columns), so it gives the same outputs as before;
+TD3AgentV3.load then starts fresh optimisers, with the actor LR ramp of start_actor_phase.
+
 Spec invariant 1: teacher episodes (whole-episode is_teacher flag) never enter the TD loss; in the actor loss the
 critic term is evaluated on student rows only, and teacher rows add a proportional BC term
 lambda_bc * mean_over_batch(is_teacher * MSE(y, teacher_u)) plus the recurrent observer losses.
@@ -38,7 +44,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from ..model_v3.networks import MEM_DIM, ActorV3, TwinCriticV3
+from ..model_v3.encoders import VISIT_DIM
+from ..model_v3.networks import MEM_DIM, ActorV3, TwinCriticV3, load_state_migrating
 
 torch.set_float32_matmul_precision("high")
 
@@ -97,6 +104,7 @@ class TD3AgentV3:
         max_steer: float = 0.62,
         grad_clip: float = 2.0,
         goal_dist_feature: bool = True,
+        visit_features: bool = False,
         device: str = "cuda",
         use_amp: bool = True,
         use_cuda_graphs: bool = True,
@@ -114,10 +122,11 @@ class TD3AgentV3:
         self.smooth_sigma, self.smooth_clip, self.rl_scale = float(smooth_sigma), float(smooth_clip), float(rl_scale)
         self.grad_clip = float(grad_clip)
         self.goal_dist_feature = bool(goal_dist_feature)
+        self.visit_features = bool(visit_features)
 
-        self.actor = ActorV3(goal_dist_feature=goal_dist_feature).to(self.device)
+        self.actor = ActorV3(goal_dist_feature=goal_dist_feature, visit_features=visit_features).to(self.device)
         self.actor_target = copy.deepcopy(self.actor).eval()
-        self.critic = TwinCriticV3(goal_dist_feature=goal_dist_feature).to(self.device)
+        self.critic = TwinCriticV3(goal_dist_feature=goal_dist_feature, visit_features=visit_features).to(self.device)
         self.critic_target = copy.deepcopy(self.critic).eval()
         for p in list(self.actor_target.parameters()) + list(self.critic_target.parameters()):
             p.requires_grad_(False)
@@ -146,10 +155,13 @@ class TD3AgentV3:
     def _ac(self):
         return torch.autocast(device_type=self.device.type, dtype=torch.bfloat16, enabled=self.use_amp)
 
-    @staticmethod
-    def _obs(w: dict, pos: int, prefix: str = ""):
+    def _obs(self, w: dict, pos: int, prefix: str = ""):
+        """Network inputs at window position pos; the proprio input carries the visit features when they are on."""
+        p = w[prefix + "proprio"][pos]
+        if self.visit_features:
+            p = torch.cat([p, w[prefix + "visit"][pos]], -1)
         return (w[prefix + "depth"][pos], w[prefix + "lidar"][pos], w[prefix + "goal"][pos],
-                w[prefix + "tilt"][pos], w[prefix + "proprio"][pos])
+                w[prefix + "tilt"][pos], p)
 
     def _burn_in(self, net: ActorV3, w: dict) -> torch.Tensor:
         """Stored-state burn-in: start from the stored memory at the window's first active slot."""
@@ -265,7 +277,8 @@ class TD3AgentV3:
         return self.rollout_mem.squeeze(0).cpu().numpy()
 
     @torch.no_grad()
-    def select_action(self, depth_u8, lidar_f, goal_xy, tilt_xy=None, proprio_vec=None, expl_noise: float = 0.0):
+    def select_action(self, depth_u8, lidar_f, goal_xy, tilt_xy=None, proprio_vec=None, expl_noise: float = 0.0,
+                      visit_vec=None):
         self.actor.eval()
         if self.rollout_mem is None:
             self.reset_episode_memory()
@@ -278,6 +291,10 @@ class TD3AgentV3:
              else torch.from_numpy(np.asarray(tilt_xy, dtype=np.float32)).unsqueeze(0).to(dev))
         p = (torch.zeros(1, 16, device=dev) if proprio_vec is None
              else torch.from_numpy(np.asarray(proprio_vec, dtype=np.float32)).unsqueeze(0).to(dev))
+        if self.visit_features:
+            v = (torch.zeros(1, VISIT_DIM, device=dev) if visit_vec is None
+                 else torch.from_numpy(np.asarray(visit_vec, dtype=np.float32)).unsqueeze(0).to(dev))
+            p = torch.cat([p, v], -1)
         with self._ac():
             y, a_exec, a_pred, h = self.actor(d, l, g, t, p, mem_in=mem_in)
         a_exec = a_exec.float()
@@ -507,6 +524,7 @@ class TD3AgentV3:
         payload = {
             "format": "td3_v3",
             "goal_dist_feature": self.goal_dist_feature,
+            "visit_features": self.visit_features,
             "actor": self.actor.state_dict(),
             "actor_target": self.actor_target.state_dict(),
             "critic": self.critic.state_dict(),
@@ -526,50 +544,63 @@ class TD3AgentV3:
         torch.save(payload, tmp)
         os.replace(tmp, path)
 
-    def load(self, path: str, load_optimizers: bool = True) -> dict:
+    def load(self, path: str, load_optimizers: bool = True, ramp_updates: int = 1000) -> dict:
+        """Restore a td3_v3 checkpoint. One saved without the visit inputs loads into a visit-enabled agent with zero
+        input columns for them (same outputs); its optimiser moments do not fit the wider layers, so both optimisers
+        start fresh and the actor gets start_actor_phase(ramp_updates). The result's "migrated" says whether it did."""
         ck = torch.load(path, map_location=self.device, weights_only=False)
         if ck.get("format") != "td3_v3":
             raise ValueError(f"{path} is not a v3 checkpoint")
-        self.actor.load_state_dict(ck["actor"])
-        self.actor_target.load_state_dict(ck.get("actor_target", ck["actor"]))
-        self.critic.load_state_dict(ck["critic"])
-        self.critic_target.load_state_dict(ck.get("critic_target", ck["critic"]))
+        migrated = False
+        for name, fallback in (("actor", "actor"), ("actor_target", "actor"), ("critic", "critic"),
+                               ("critic_target", "critic")):
+            migrated = load_state_migrating(getattr(self, name), ck.get(name, ck[fallback])) or migrated
         if "aux_head" in ck:
             self.aux_head.load_state_dict(ck["aux_head"])
         if "geo_head" in ck:
             self.geo_head.load_state_dict(ck["geo_head"])
         opts = False
-        if load_optimizers and "actor_opt" in ck and "critic_opt" in ck:
+        if load_optimizers and not migrated and "actor_opt" in ck and "critic_opt" in ck:
             try:
                 self.actor_opt.load_state_dict(ck["actor_opt"])
                 self.critic_opt.load_state_dict(ck["critic_opt"])
                 opts = True
             except (ValueError, KeyError):
                 opts = False
+        if migrated:                             # the actor's fresh optimiser comes with start_actor_phase below
+            self.critic_opt = torch.optim.AdamW(self.critic.parameters(), lr=self._lr_value(self.lr_critic),
+                                                weight_decay=1e-5, capturable=self.use_graphs)
         self._normalise_optimizers()             # also drops captured graphs (new optimiser state tensors)
         self.total_it = int(ck.get("total_it", 0))
         self.critic_updates = int(ck.get("critic_updates", 0))
         self.actor_updates = int(ck.get("actor_updates", 0))
         ramp = ck.get("actor_ramp")
         self.actor_ramp = (int(ramp[0]), int(ramp[1])) if ramp else None
-        return {"total_it": self.total_it, "opts_loaded": opts}
+        if migrated:
+            self.start_actor_phase(ramp_updates)  # after the counters: the ramp starts at the loaded actor_updates
+        return {"total_it": self.total_it, "opts_loaded": opts, "migrated": migrated}
 
 
 class RolloutPolicyV3:
     """CPU copy of the actor for rollouts (w0's mirror and the workers), with its own episode memory."""
 
-    def __init__(self, goal_dist_feature: bool = True):
-        self.actor = ActorV3(goal_dist_feature=goal_dist_feature).eval()
+    def __init__(self, goal_dist_feature: bool = True, visit_features: bool = False):
+        self.visit_features = bool(visit_features)
+        self.actor = ActorV3(goal_dist_feature=goal_dist_feature, visit_features=visit_features).eval()
         self.h = self.actor.init_memory(1)
+        self.migrated = False                           # the last load_checkpoint added zero visit columns
 
     def load_state(self, state: dict):
         self.actor.load_state_dict(state)
 
     def load_checkpoint(self, path: str) -> bool:
+        """Actor of a td3_v3 checkpoint or actor file. A file saved without the visit inputs (the learner's actor file
+        from before the switch, which workers may still read for a few minutes) gets zero columns for them: it acts
+        exactly as before."""
         ck = torch.load(path, map_location="cpu", weights_only=False)
         if ck.get("format") != "td3_v3":
             return False
-        self.actor.load_state_dict(ck["actor"])
+        self.migrated = load_state_migrating(self.actor, ck["actor"])
         return True
 
     @torch.no_grad()
@@ -578,13 +609,17 @@ class RolloutPolicyV3:
         return self.h.squeeze(0).numpy().copy()
 
     @torch.no_grad()
-    def act(self, obs) -> tuple:
-        """obs = (z_tilde_u8 (32, 32), lidar 256, goal 2, tilt 2, proprio 16) -> (a_exec 6, y 20, h_in 128, h_out 128)."""
+    def act(self, obs, visit=None) -> tuple:
+        """obs = (z_tilde_u8 (32, 32), lidar 256, goal 2, tilt 2, proprio 16), visit = the env's 6 visit features (read
+        only when visit_features is on; None = zeros) -> (a_exec 6, y 20, h_in 128, h_out 128)."""
         d = torch.from_numpy(np.asarray(obs[0], dtype=np.uint8)).unsqueeze(0)
         l = torch.from_numpy(np.asarray(obs[1], dtype=np.float32)).unsqueeze(0)
         g = torch.from_numpy(np.asarray(obs[2], dtype=np.float32)).unsqueeze(0)
         t = torch.from_numpy(np.asarray(obs[3], dtype=np.float32)).unsqueeze(0)
         p = torch.from_numpy(np.asarray(obs[4], dtype=np.float32)).unsqueeze(0)
+        if self.visit_features:
+            v = np.zeros(VISIT_DIM, np.float32) if visit is None else np.asarray(visit, dtype=np.float32)
+            p = torch.cat([p, torch.from_numpy(v).reshape(1, VISIT_DIM)], -1)
         h_in = self.h
         y, a_exec, _, h = self.actor(d, l, g, t, p, mem_in=h_in)
         self.h = h.float()

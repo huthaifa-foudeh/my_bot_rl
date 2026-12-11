@@ -283,6 +283,12 @@ def test_cuda_graph_actor_phase_matches_eager():
     assert graph._graphs["actor"]["graph"] is not g_before              # recaptured on the fresh optimiser state
     assert eager.actor_ramp is None and graph.actor_ramp is None
     assert float(graph.actor_opt.param_groups[0]["lr"]) == pytest.approx(graph.lr_actor)
+    # Fresh Adam moments make each step ~lr * g / (|g| + eps) per element, so an element whose gradient is ~0 can step
+    # either way after a rounding difference between the captured and the eager kernels (seen: one element in each of
+    # two tensors, 1.5-1.9e-5 apart, in about half the runs). Allow a few such elements, each within the 4 * lr that the
+    # three ramp steps can add up to; a real graph bug (a stale optimiser state, say) moves many elements.
     for name in nets:
         for a, b in zip(getattr(eager, name).parameters(), getattr(graph, name).parameters()):
-            assert torch.allclose(a, b, atol=1e-5, rtol=1e-4), name
+            off = (a - b).abs()[~torch.isclose(a, b, atol=1e-5, rtol=1e-4)]
+            assert off.numel() <= 4 and (off.numel() == 0 or float(off.max()) <= 4 * eager.lr_actor), \
+                (name, off.numel(), off.max().item() if off.numel() else 0.0)
