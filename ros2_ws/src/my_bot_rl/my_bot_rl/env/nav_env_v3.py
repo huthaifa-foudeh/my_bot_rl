@@ -17,7 +17,8 @@ Reward and episode end (spec section 4 and invariant 3, with the review's time-o
     the geodesic descent direction;
   * death loops are cut by spatial novelty: 90 steps without entering a new 1 m cell or gaining 0.5 m of geodesic
     distance, while the current cell has been visited at least 3 times. This replaces v2's 80-step stuck window. The
-    cut and the step limit are truncations: info["terminal"] is False, so the learner bootstraps through them.
+    cut and the step limit are truncations: info["terminal"] is False, so the learner bootstraps through them, and
+    they carry no reward of their own (CUT_PENALTY; v2's -3 until 2026-12-11).
   * info["geo_dir"]: unit geodesic descent direction in the robot frame at the new state (training-only target of
     L_mem,geo); env.current_geo_dir holds it for the first observation of an episode.
   * info["visit_feat"]: the 6 visit features of the new observation (visit_features below), computed after the novelty
@@ -67,7 +68,16 @@ VISIT_LOG_CAP = math.log1p(VISIT_COUNT_CAP)
 # about -6.5 to -18 in 2.5 hours while the episode returns stayed flat (docs/EXPERIMENTS_V3.md, 5.2). An input that
 # says how close a truncation is should not be observed when the learner bootstraps through it (Pardo et al. 2018,
 # "Time Limits in Reinforcement Learning"). The slot stays, so the network shapes and the checkpoints do not change.
+# (What made the timer pull Q down was the -3 cut penalty below: the timer told the critic exactly when it comes.)
 VISIT_TIMER = False
+# A truncation carries no reward of its own. v2 subtracted 3 from r_goal at a time-out or stuck cut, which fits a
+# terminal time-out. Since the review the learner bootstraps through the cut, and the review kept the -3 because nothing
+# in the observation said when the cut comes. The visit features say it: a high count in the current cell means the
+# cut is near. The critic then expects the -3 from such states, and the bootstrap from the cut state, which looks the
+# same, adds it again and again. Without the timer, Q still fell from -6.7 to -10.7 in 3 hours, most of it in the goal
+# head and on the episodes that ended in a cut (docs/EXPERIMENTS_V3.md, 5.2). With no penalty the cut changes no
+# target: the step before it is learned like any other step. Phases 1-5 ran with 3.0 until the evening of 2026-12-11.
+CUT_PENALTY = 0.0
 
 
 def load_stereo(path: str = STEREO_CKPT, threads: int = 1) -> StereoDepthEstimator:
@@ -296,6 +306,7 @@ class GazeboStereoNavEnvV3(GazeboPerlinNavEnv):
             stuck_timeout=novelty_cut,
             rear_emphasis=True,
             goal_shaping=shaping,
+            timeout_penalty=CUT_PENALTY,
         )
         if info["reason"] == "timeout":
             info["cut"] = "novelty" if (novelty_cut and self.step_idx < self.active_max_steps) else "max_steps"

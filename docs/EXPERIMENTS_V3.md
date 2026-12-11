@@ -61,7 +61,7 @@ Result of Stage 0: section 5.1.
 | The critic is trained on memory states the actor never produces | The critic's memory is rebuilt the same way as the actor's: start from the stored memory and replay up to 3 steps ("stored-state burn-in"); the target actor does the same | Otherwise the critic judges situations that never happen |
 | The gradient of Q flows into the GRU memory | The memory is detached where the critic reads it in the actor loss | The memory should learn to remember, not to please the critic |
 | The actor starts learning from an untrained critic | Critic-only warm-up: at least 3,000 student transitions and 3,000 critic updates after the BC warm start | An untrained critic gives random gradients that erase what BC taught |
-| A time-out is treated as a terminal state | A separate `terminal` flag (goal or rollover only); time-outs and the novelty cut bootstrap | A time-out does not mean the next state is worthless |
+| A time-out is treated as a terminal state | A separate `terminal` flag (goal or rollover only); time-outs and the novelty cut bootstrap. Since 2026-12-11 they also carry no penalty (section 5.2) | A time-out does not mean the next state is worthless |
 | The Q heads train in low precision | Last layer of each Q head and the TD target in FP32 | Small differences between Q values matter |
 | The robot does not know how far the goal is when it is far away | log(1 + distance to goal) added to the dynamics input | The goal encoding saturates with distance |
 | Teacher episodes enter the TD loss | Teacher episodes are marked as a whole; TD learns from student rows only, and teacher rows add a BC term in proportion to their share of the batch | Teacher actions come from a different policy |
@@ -107,6 +107,9 @@ The specification names some parts without defining them. Our definitions:
 - v2 ended an episode after 80 steps without movement. v3 uses **spatial novelty** instead: the episode is cut after 90
   steps without entering a new 1 m cell or getting 0.5 m closer along the path, and only if the current cell has
   been visited at least 3 times. A robot that keeps exploring is not cut; a robot circling in place is.
+- Since 21:36 on 2026-12-11, a time-out or a novelty cut carries **no reward of its own** (`CUT_PENALTY = 0` in
+  `env/nav_env_v3.py`). Before, v3 kept v2's −3 on r_goal. With the visit features, the critic could tell when that
+  −3 would come and counted it again at every bootstrap (section 5.2).
 
 ## 4. Engineering observations
 
@@ -429,6 +432,8 @@ before: 8 of 49, 16 %), and the noisy workers in 56 of 461 (12 %; before: 20 of 
   does not observe how close the limit is and the learner bootstraps through it, or it observes it and the limit is
   terminal. Here a terminal cut would make cutting attractive: the rewards are negative, so ending early would pay.
   So the timer has to go.
+- (The second attempt, below, shows that the timer was only the sharpest way to predict the real problem: the −3
+  penalty at the cut.)
 
 **Change at 18:17: visit features without the timer.**
 - **The timer input is now always 0** (`VISIT_TIMER = False` in `env/nav_env_v3.py`). The slot stays, so the network
@@ -439,7 +444,85 @@ before: 8 of 49, 16 %), and the noisy workers in 56 of 461 (12 %; before: 20 of 
 - **Tests.** All 46 unit tests pass, including a new one for the timer switch.
 - **First check.** After the restart, Q started at −6.8 to −7.2, as at the first switch.
 
-*In progress: whether Q stays stable without the timer, and the effect of the visit features on phase 5.*
+**Result at 21:36: Q still fell, more slowly, and success stayed at 13–14 %.**
+- **Success.** From 18:17 to 21:36, w0 reached the goal in 29 of 225 episodes (13 %) and the noisy workers in 94 of
+  650 (14 %). That is no better than before the visit features (15:02–15:43: 17 % and 15 %) or with the timer (9 % and
+  12 %).
+- **The critic.** w0's mean Q fell from −6.4 to −10.8, about 1.3 per hour, without the first attempt's speed-up.
+  L_Q stayed between 0.2 and 0.3, while L_A rose from 0.4 to 0.7.
+- **The returns did not fall.** w0's median return stayed mostly between −8 and −11 in blocks of 10 episodes, as in
+  the first attempt.
+
+So the timer was not the whole cause.
+
+**Diagnosis: the −3 cut penalty, which the visit features make predictable.** We ran the critic of each saved state
+on one fixed sample from the replay as it stood at 21:15 (all rows recorded without the timer):
+- 4,096 random rows;
+- 2,048 rows from the 109 episodes that ended at the goal or in a rollover. For these the discounted return-to-go G
+  is exact: there is nothing to bootstrap;
+- the last transition of each of the 441 episodes that ended in a cut.
+
+| Critic saved at | Mean Q | Goal head | Tilt head | Proximity head | Gap between the twin critics (goal head) | Rows of goal or rollover episodes: Q (G = +5.2) | Last transition before a cut: Q |
+|---|---|---|---|---|---|---|---|
+| 15:44 (start of both attempts) | −6.7 | −2.4 | −2.8 | −5.3 | 1.14 | +1.0 | −7.7 |
+| 19:42 | −8.3 | −3.3 | −3.3 | −6.0 | 0.92 | +1.2 | −10.3 |
+| 20:25 | −9.1 | −3.6 | −3.6 | −6.2 | 0.63 | +1.6 | −12.3 |
+| 21:05 | −10.0 | −4.2 | −3.5 | −6.5 | 0.38 | +1.7 | −14.5 |
+| 21:25 | −10.7 | −4.6 | −3.5 | −6.8 | 0.31 | +1.5 | −16.2 |
+
+How to read the table:
+- **Mean Q** uses the logged formula: goal + 0.35 × tilt + 0.5 × proximity, where the proximity term is
+  0.5 × mean + 0.5 × minimum over the 16 sectors.
+- **The head columns** are means over each head's 16 outputs.
+- **The last two columns** leave out the minimum over the sectors, so that Q and G are comparable.
+
+What it shows:
+- **The goal head carries most of the fall.** Of the fall of 4.0 in mean Q, the goal head accounts for 2.3. That is
+  the head the −3 lands on.
+- **The other heads fell less.** The proximity head accounts for 1.5 (mostly through its minimum over the sectors)
+  and the tilt head for 0.2.
+- **Only in episodes that end in a cut.** On rows from episodes that ended at the goal or in a rollover, Q stayed
+  between +1.0 and +1.7 the whole time. On the last transition before a cut, it fell by 8.6.
+- **More where the robot has spent longer.** Split by the visit feature of the current cell, Q fell by 2.4 where it is
+  below 0.5 and by 3.9 where it is above 0.85.
+- **Not the twin critics drifting apart.** Their gap shrank from 1.14 to 0.31 while Q fell, so it is not the minimum of
+  the two that grew.
+- **The critic leaned more on the visit inputs as Q fell.** The norms of their input columns grew from 0.5–0.8 at 19:42
+  to 0.8–1.1 at 21:25 (proprio inputs: 1.6 on average).
+
+The mechanism:
+- **v2's −3.** v2 subtracts 3 from r_goal at a time-out or a stuck cut. That fits v2, where a time-out is terminal.
+- **The review kept it.** Since the review, the learner bootstraps through the cut (section 3.1). The review kept the
+  −3 because nothing in the observation said when the cut comes (`REVIEW.md`, section 2.4).
+- **The visit features say it.** A high count in the current cell means the cut is near. The critic learns to expect
+  the −3 from such states. The cut state looks the same, so the bootstrap from it expects the −3 once more, and so on:
+  the penalty is counted again and again instead of once.
+- **The first attempt in this light.** The timer said exactly when the cut comes, so the first attempt fell fastest.
+  The cell counts say it only roughly, so the second attempt fell more slowly.
+- **The fix.** A truncation that the learner bootstraps through should carry no reward of its own. Without one, the
+  cut changes no target, and the step before it is learned like any other step.
+
+The −3 does not touch the proximity head, so its smaller fall has another cause. Part of it is expected: the critic can
+now tell the states in which the robot circles near walls, and the bootstrap values them as if it went on circling.
+If this part keeps growing after the change, the penalty was not the only cause.
+
+**Change at 21:36: no reward for a time-out or a cut, from the same start.**
+- **`CUT_PENALTY = 0`** in `env/nav_env_v3.py`, passed to `compute_step_reward(..., timeout_penalty=...)` (v2's default
+  of 3 is unchanged). The cut still ends the episode, and the learner still bootstraps through it.
+- **The replay.** The replay restored from 15:44 held the −3 in the last transition of its 383 cut episodes. We added
+  the 3 back to their goal channels: in v3 every truncated episode ended in a time-out or a cut, and both subtracted
+  it. The value alone could not have singled these rows out, because ordinary steps reach −8.5 in the goal head when
+  the path distance jumps. Afterwards those transitions read −0.07 in the goal head (median), like the other steps
+  (−0.06).
+- **Same start as both attempts.** We went back to the state saved at 15:44 again, with the timer still at 0, so the
+  penalty is the only difference from the second attempt.
+- **The second attempt is kept** in `~/my_bot_rl_backups/v3_visit_notimer_2026-12-11/`: agent, replay, report and logs.
+- **Tests.** All 47 unit tests pass, including a new one for the penalty.
+- **Returns.** A cut episode's logged return is now 3 higher for the same driving, so compare success, not returns,
+  across this change.
+- **First check.** After the restart, Q started at −6.7, as in the second attempt.
+
+*In progress: whether Q stays stable without the cut penalty, and whether the visit features then help phase 5.*
 
 ## 6. Reproducing
 

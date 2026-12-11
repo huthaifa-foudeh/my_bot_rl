@@ -1,9 +1,11 @@
 """v3 reward options and the novelty cut (defaults must leave the v2 reward unchanged)."""
 
+import inspect
 import math
 
 import numpy as np
 
+from my_bot_rl.env import nav_env_v3
 from my_bot_rl.env.nav_env_v3 import NoveltyCut
 from my_bot_rl.env.reward import GOAL_TOLERANCE, REAR_SECTORS, compute_step_reward, lidar_sector_proximity_16
 
@@ -46,6 +48,19 @@ def test_terminal_flag_only_for_goal_and_rollover():
     assert done and info["reason"] == "timeout" and not info["terminal"]
     _, done, info = _step()
     assert not done and not info["terminal"]
+
+
+def test_truncation_penalty_v2_default_and_none_in_v3():
+    r_run, _, _ = _step()
+    for cut in (dict(stuck_timeout=True), dict(step_idx=140)):
+        r_v2, _, _ = _step(**cut)
+        np.testing.assert_allclose(r_v2[:16] - r_run[:16], -3.0, atol=1e-6)   # v2 default unchanged
+        np.testing.assert_allclose(r_v2[16:], r_run[16:])
+        r_v3, done, info = _step(timeout_penalty=0.0, **cut)
+        np.testing.assert_allclose(r_v3, r_run, atol=1e-6)                     # no reward of its own
+        assert done and info["reason"] == "timeout" and not info["terminal"]
+    assert nav_env_v3.CUT_PENALTY == 0.0
+    assert "timeout_penalty=CUT_PENALTY" in inspect.getsource(nav_env_v3.GazeboStereoNavEnvV3)
 
 
 def test_novelty_cut_fires_when_circling_in_place():

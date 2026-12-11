@@ -140,6 +140,7 @@ def compute_step_reward(
     stuck_timeout: bool = False,
     rear_emphasis: bool = False,
     goal_shaping: float = 0.0,
+    timeout_penalty: float = 3.0,
 ) -> tuple[np.ndarray, bool, dict]:
     """
     Compute the 48-D decomposed reward vector R_t = [r_goal(16), r_tilt(16), r_prox(16)].
@@ -147,7 +148,8 @@ def compute_step_reward(
     wall dents / dead ends gives immediate positive reward while policy observations stay 100% mapless!
 
     v3 options (defaults keep v2 unchanged): rear_emphasis applies the 2.5x proximity weight behind the robot too;
-    goal_shaping is added to every r_goal entry (the v3 env passes 0.35 * delta cos(theta_geo)).
+    goal_shaping is added to every r_goal entry (the v3 env passes 0.35 * delta cos(theta_geo)); timeout_penalty is
+    subtracted from every r_goal entry at a time-out or stuck cut-off (v2: 3; the v3 env passes its CUT_PENALTY).
     info["terminal"] is True only for goal and rollover; a time-out or stuck cut-off ends the episode without being
     terminal, so a learner can bootstrap through it.
     """
@@ -181,7 +183,7 @@ def compute_step_reward(
         done = True
         reason = "rollover"
     elif step_idx >= max_steps or stuck_timeout:
-        r_goal = r_goal - 3.0
+        r_goal = r_goal - float(timeout_penalty)
         done = True
         reason = "timeout"
 
