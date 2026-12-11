@@ -22,7 +22,8 @@ Reward and episode end (spec section 4 and invariant 3, with the review's time-o
     L_mem,geo); env.current_geo_dir holds it for the first observation of an episode.
   * info["visit_feat"]: the 6 visit features of the new observation (visit_features below), computed after the novelty
     counter has counted the new cell; env.current_visit_feat holds the latest (after reset: the first observation's).
-    The env always computes them; the network reads them only with MY_BOT_RL_V3_VISIT_FEATURES=1.
+    The 6th, the novelty timer, is kept at 0 (VISIT_TIMER). The env always computes the features; the network reads
+    them only with MY_BOT_RL_V3_VISIT_FEATURES=1.
 """
 
 import collections
@@ -60,6 +61,13 @@ VISIT_PROBE_ANGLES = (0.0, 0.5 * math.pi, -0.5 * math.pi, math.pi)   # ahead, le
 # the least-used way); a cap near one pass would only say "was I there".
 VISIT_COUNT_CAP = 100
 VISIT_LOG_CAP = math.log1p(VISIT_COUNT_CAP)
+# The 6th feature, the novelty timer (steps without novelty / patience), stays 0. It reaches 1 only in the state where
+# a novelty cut ends the episode. The learner bootstraps from that state (the cut is a truncation), but no transition
+# ever starts there, so the critic can only extrapolate its value. With the timer as an input, the critic's Q fell from
+# about -6.5 to -18 in 2.5 hours while the episode returns stayed flat (docs/EXPERIMENTS_V3.md, 5.2). An input that
+# says how close a truncation is should not be observed when the learner bootstraps through it (Pardo et al. 2018,
+# "Time Limits in Reinforcement Learning"). The slot stays, so the network shapes and the checkpoints do not change.
+VISIT_TIMER = False
 
 
 def load_stereo(path: str = STEREO_CKPT, threads: int = 1) -> StereoDepthEstimator:
@@ -111,7 +119,7 @@ def visit_features(novelty: NoveltyCut, x: float, y: float, yaw: float) -> np.nd
     GRU (4-step BPTT) cannot learn it, and most maze failures are novelty cuts while circling through visited cells.
       [0]    log1p(steps spent in the current cell) / log1p(VISIT_COUNT_CAP), at most 1
       [1..4] the same for the cell 1 m ahead, left, right and behind (heading yaw + 0, +pi/2, -pi/2, pi)
-      [5]    min(steps without novelty / patience, 1): how close the novelty cut is
+      [5]    0. With VISIT_TIMER: min(steps without novelty / patience, 1), how close the novelty cut is (see above)
     All six lie in [0, 1]. A cell never entered reads 0, and the current cell at least log1p(1) / log1p(100) = 0.15,
     so the all-zero rows of episodes recorded without the features stay recognisable.
     """
@@ -123,7 +131,7 @@ def visit_features(novelty: NoveltyCut, x: float, y: float, yaw: float) -> np.nd
     f = [level(x, y)]
     for th in VISIT_PROBE_ANGLES:
         f.append(level(x + VISIT_PROBE_M * math.cos(yaw + th), y + VISIT_PROBE_M * math.sin(yaw + th)))
-    f.append(min(novelty.since / float(novelty.patience), 1.0))
+    f.append(min(novelty.since / float(novelty.patience), 1.0) if VISIT_TIMER else 0.0)
     return np.asarray(f, dtype=np.float32)
 
 

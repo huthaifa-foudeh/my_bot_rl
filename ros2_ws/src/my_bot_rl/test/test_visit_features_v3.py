@@ -12,6 +12,7 @@ import torch
 from my_bot_rl.agent import v3_common as v3
 from my_bot_rl.agent.replay_v3 import EpisodeReplayV3
 from my_bot_rl.agent.td3_v3 import RolloutPolicyV3, TD3AgentV3
+from my_bot_rl.env import nav_env_v3
 from my_bot_rl.env.nav_env_v3 import VISIT_COUNT_CAP, VISIT_LOG_CAP, NoveltyCut, visit_features
 from my_bot_rl.model_v3 import ActorV3, TwinCriticV3
 from my_bot_rl.model_v3.encoders import PROPRIO_DIM, VISIT_DIM
@@ -75,12 +76,22 @@ def test_visit_features_clip_and_patience_and_purity():
     assert dict(nc.visits) == keys
     nc = NoveltyCut()
     nc.reset(0.5, 0.5, 10.0)
+    for i in range(1, 201):                                 # circling in place
+        nc.update(0.5, 0.5, 10.0)
+        f = visit_features(nc, 0.5, 0.5, 0.0)
+        assert f[5] == 0.0                                  # the novelty timer is not given to the networks
+        assert f[0] == pytest.approx(min(math.log1p(i + 1) / VISIT_LOG_CAP, 1.0))
+
+
+def test_visit_timer_only_when_enabled(monkeypatch):
+    assert nav_env_v3.VISIT_TIMER is False
+    monkeypatch.setattr(nav_env_v3, "VISIT_TIMER", True)
+    nc = NoveltyCut()
+    nc.reset(0.5, 0.5, 10.0)
     assert visit_features(nc, 0.5, 0.5, 0.0)[5] == 0.0
     for i in range(1, 201):                                 # circling in place: since grows by one per step
         nc.update(0.5, 0.5, 10.0)
-        f = visit_features(nc, 0.5, 0.5, 0.0)
-        assert f[5] == pytest.approx(min(i / 90.0, 1.0))
-        assert f[0] == pytest.approx(min(math.log1p(i + 1) / VISIT_LOG_CAP, 1.0))
+        assert visit_features(nc, 0.5, 0.5, 0.0)[5] == pytest.approx(min(i / 90.0, 1.0))
     nc.update(1.5, 0.5, 10.0)                               # a new cell resets it
     assert visit_features(nc, 1.5, 0.5, 0.0)[5] == 0.0
 

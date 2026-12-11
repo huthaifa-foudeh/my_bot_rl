@@ -89,7 +89,8 @@ The specification names some parts without defining them. Our definitions:
   - Six inputs join the dynamics vector, which becomes [proprio 16 | visit 6 | log-distance 1]:
     - how long the robot has spent in its current 1 m cell;
     - the same for the cells 1 m ahead, left, right and behind;
-    - how close the novelty cut is.
+    - how close the novelty cut is. Since 18:17 on 2026-12-11 this input is always 0, because it made the critic
+      drift (section 5.2). The slot stays, so the network shapes did not change.
   - They come from the cell counts of the novelty rule (section 3.3). These count steps, not entries, and one pass
     through a cell takes about 10 steps. So each cell reads log(1 + steps) / log(101): 0 if the robot never entered
     it, about 0.5 after one pass, and 1 after about 8 passes.
@@ -391,7 +392,54 @@ step: the review's explicit memory (section 3.2), not the teacher.
 - **Backup.** The state from before the switch is backed up outside the repository, in
   `~/my_bot_rl_backups/v3_before_visit_2026-12-11/`.
 
-*In progress: the effect of the visit features on phase 5, and the phases after it.*
+**Observation: the critic drifted while the returns stayed flat.** In the 2.5 hours after the switch, the critic's
+mean Q fell from about −6.5 to −16 (−17.8 at 18:07), and the fall sped up after 17:30. L_Q rose from
+about 0.2 to 0.7, and L_A from 0.45 to 1.0. The robot's episodes did not get worse in the same way: w0's median
+return stayed near −9 in every block of 20 episodes, and the return per step stayed between −0.04 and −0.15. The
+logged return and Q use the same weights for the three heads, and with γ = 0.98 a constant −0.1 per step is worth
+−5. So a Q of −16 means the critic expected about three times the penalty the robot actually received.
+
+| w0 episodes (20 each) | Goals | Median return | Return per step | Mean Q | L_Q | L_A |
+|---|---|---|---|---|---|---|
+| 15:02–15:19 | 1 | −9.4 | −0.12 | −6.6 | 0.22 | 0.46 |
+| 15:20–15:35 | 5 | −8.8 | −0.04 | −6.5 | 0.21 | 0.42 |
+| 15:36–15:53 (switch at 15:45) | 5 | −9.2 | −0.11 | −6.5 | 0.28 | 0.47 |
+| 15:54–16:11 | 2 | −9.6 | −0.08 | −7.1 | 0.27 | 0.50 |
+| 16:12–16:28 | 3 | −9.2 | −0.14 | −7.9 | 0.25 | 0.54 |
+| 16:29–16:49 | 0 | −11.1 | −0.10 | −8.5 | 0.23 | 0.58 |
+| 16:50–17:07 | 0 | −9.1 | −0.11 | −8.4 | 0.24 | 0.58 |
+| 17:08–17:25 | 2 | −10.1 | −0.08 | −9.3 | 0.24 | 0.62 |
+| 17:26–17:39 | 4 | −8.7 | −0.05 | −10.1 | 0.35 | 0.71 |
+| 17:40–17:58 | 0 | −9.1 | −0.09 | −13.0 | 0.44 | 0.88 |
+| 17:59–18:10 (12 episodes) | 1 | −9.8 | −0.15 | −16.2 | 0.69 | 1.07 |
+
+Success did not rise either. From 15:45 to 18:16, w0 reached the goal in 15 of 168 episodes (9 %; in the 43 minutes
+before: 8 of 49, 16 %), and the noisy workers in 56 of 461 (12 %; before: 20 of 133, 15 %).
+
+**Diagnosis: the novelty timer.**
+- **The critic leaned on it most.** In the critic's dynamics encoder, the timer's input column had the largest weights
+  of all 23 inputs: norm 2.2, against 0.8–1.1 for the other visit features and 1.4 on average for the proprio inputs.
+  In the actor it was 0.4.
+- **It reaches 1 in only one kind of state:** the one in which a novelty cut ends the episode. The cut is a truncation,
+  so the learner bootstraps from that state. But no transition ever starts there, so the critic is never trained on
+  it and can only extrapolate.
+- **Why that drags Q down.** The minimum of the twin critics keeps the more pessimistic of two extrapolations, and
+  bootstrapping carries it back along the episode.
+- **The known rule for time limits** (Pardo et al. 2018, "Time Limits in Reinforcement Learning"): either the agent
+  does not observe how close the limit is and the learner bootstraps through it, or it observes it and the limit is
+  terminal. Here a terminal cut would make cutting attractive: the rewards are negative, so ending early would pay.
+  So the timer has to go.
+
+**Change at 18:17: visit features without the timer.**
+- **The timer input is now always 0** (`VISIT_TIMER = False` in `env/nav_env_v3.py`). The slot stays, so the network
+  shapes do not change, and a zero input leaves its weights at zero.
+- **Same start as the first attempt.** We went back to the state saved at 15:44, before the first switch, and
+  switched again. So the timer is the only difference between the two attempts.
+- **The first attempt is kept** in `~/my_bot_rl_backups/v3_visit6_timer_2026-12-11/`: agent, replay, report and logs.
+- **Tests.** All 46 unit tests pass, including a new one for the timer switch.
+- **First check.** After the restart, Q started at −6.8 to −7.2, as at the first switch.
+
+*In progress: whether Q stays stable without the timer, and the effect of the visit features on phase 5.*
 
 ## 6. Reproducing
 
