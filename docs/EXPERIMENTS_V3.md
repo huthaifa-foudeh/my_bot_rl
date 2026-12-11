@@ -80,8 +80,9 @@ The specification names some parts without defining them. Our definitions:
   in 20 % of the episodes, decreasing as success rises.
 - **A teacher in stage 3 (tried during the run, then turned off).** The specification has no teacher in stage 3.
   After phase 4 stayed at 40 % for 3.5 hours (section 5.2), we let the stage-4 teacher run in stage 3 too, with the
-  same formula on the current phase's SR100 (`--stage3-teacher 1`). It did not help in 3 hours, so the default is
-  `0`, the specification; the option stays.
+  same formula on the current phase's SR100 (`--stage3-teacher 1`). After 3 hours it showed no gain and we turned it
+  off; phase 4 passed half an hour later, so its effect is unclear (section 5.2). The default is `0`, the
+  specification; the option stays.
 
 ### 3.3 Reward and episode end
 
@@ -260,6 +261,7 @@ total, in about 72–76 steps per success. The skills of phase 1 carried over al
 | 1 | 17:50 | 66 min of actor updates (87 min of run) | 69 (57 %) | 177 (56 %) | 16 |
 | 2 | 18:34 | 44 min | 50 (86 %) | 119 (84 %) | 1 |
 | 3 | 19:54 | 80 min | 100 (53 %) | 218 (52 %) | 6 |
+| 4 | 03:02 | 7 h 07 min | 474 (39 %) | 1,103 (42 %) | 41 |
 
 Phase 1 counts every student episode, including the dip after the switch. From phase 3 on (stage 3: mazes, P3–P7),
 a phase passes at SR100 ≥ 50 %, so it needs at least 100 w0 episodes, and the LiDAR is dropped from 20 % of the
@@ -292,7 +294,7 @@ specification, but it only uses the specification's own stage-4 mechanism:
 v2 did the same in its maze phases 3–5, with 20–30 % teacher episodes. The code changes are in
 `agent/v3_common.py` (`teacher_freq`, `worker_mode`), `scripts/train_v3.py` and `scripts/worker_v3.py`.
 
-**Result: the teacher at this share did not help.** The teacher ran from 23:47. It reached the goal in 30 of its 45
+**Interim result at 02:28: no gain.** The teacher ran from 23:47. It reached the goal in 30 of its 45
 episodes (67 %), much more often than the student. But w0 reached the goal in 39 % of its episodes after the teacher
 came on and in 38 % before. The noisy workers fell from 45 % to 37 %, with the same mix of routes (mean path 10.8 m
 before, 11.0 m after); the drop was on the long routes (10–12 m: 42 % → 30 %). At this share, teacher rows were
@@ -318,7 +320,24 @@ The review predicted this limit (`REVIEW.md`, section 5): four steps of truncate
 that lasts several seconds. It suggested longer training sequences or explicit memory features (visit counts) if this
 mattered, and in phase 4 it does.
 
-*In progress: the next step for phase 4, and the following phases, will be added here.*
+**Phase 4 passed at 03:02, at the gate itself (SR100 = 50 %).** w0's success in blocks of the phase:
+
+| w0 episodes in phase 4 | Time | Teacher | Reached the goal |
+|---|---|---|---|
+| 1–260 | 19:55–23:46 | off | 98 / 260 (38 %) |
+| 261–380 | 23:46–01:40 | on | 39 / 120 (33 %) |
+| 381–474 | 01:42–03:02 | on until 02:35 (last teacher episode 02:43) | 47 / 94 (50 %) |
+
+So the conclusion of 02:28 came too early, but we cannot say that the teacher made the difference either. The rise
+came about two hours after the teacher came on, when its episodes had built up in the replay, and the replay still
+held them when the phase passed (they are overwritten over about three hours). It can also be partly chance: even if
+the true rate had only risen to about 45 %, a 100-episode window would touch 50 % from time to time, and the phase
+passes on the first window that does. Phase 4 took 7 hours, 474 w0 episodes and 1,103 worker episodes, more than phases 1–3 together.
+
+We keep the teacher off (the specification) and watch phase 5. If phase 5 stalls in the same way, the next step is the
+review's memory features (visit counts), not the teacher.
+
+*In progress: phase 5 and the following phases will be added here.*
 
 ## 6. Reproducing
 
