@@ -127,6 +127,21 @@ def test_td_target_bootstraps_only_through_truncations():
     assert h_on.shape == (2, 128)
 
 
+def test_td_target_takes_the_whole_twin_with_the_lower_scalar_q():
+    rng = np.random.default_rng(6)
+    rb = EpisodeReplayV3(capacity=100, device="cpu")
+    rb.add_episode(_episode(4, rng, terminal=False))
+    agent = _agent()
+    w = rb.gather(np.array([3]), 3, 1)
+    lo, hi = torch.zeros(1, 48), torch.zeros(1, 48)
+    lo[:, :16] = -1.0                      # lower on goal (and so on scalar_q) ...
+    lo[:, 32:] = 0.2                       # ... but higher on proximity: a per-channel minimum would match neither twin
+    for t1, t2 in ((lo, hi), (hi, lo)):
+        agent.critic_target = lambda *args, t1=t1, t2=t2, **kw: (t1, t2)
+        y, _ = agent.td_target(w, smooth=False)
+        assert torch.allclose(y, w["reward"][3].float() + agent.gamma * lo)
+
+
 def test_burn_in_starts_from_stored_state():
     rng = np.random.default_rng(5)
     rb = EpisodeReplayV3(capacity=100, device="cpu")

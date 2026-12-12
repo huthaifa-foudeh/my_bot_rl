@@ -339,7 +339,12 @@ class TD3AgentV3:
 
     @torch.no_grad()
     def td_target(self, cw: dict, smooth: bool = True):
-        """(y (B, 48), h_on (B, 128)): clipped double-Q target in FP32 and the online memory entering the anchor."""
+        """(y (B, 48), h_on (B, 128)): clipped double-Q target in FP32 and the online memory entering the anchor.
+
+        Clipped double-Q takes, per sample, the whole 48-D vector of the twin whose scalar_q (the value the actor
+        maximises) is lower. Until 2026-12-12 it took the minimum channel by channel, which stacks the twins'
+        disagreement over the 48 channels: the critic came to expect many times the tilt and proximity costs the robot
+        actually collected, and Q fell for hours in phase 5 (docs/EXPERIMENTS_V3.md, section 5.2)."""
         a = int(cw["burn_in"])
         o = self._obs(cw, a)
         no = self._obs(cw, a, "next_")
@@ -354,7 +359,9 @@ class TD3AgentV3:
                 na = torch.max(torch.min(na + noise * self.a_max, self.a_max), self.a_min)
             tq1, tq2 = self.critic_target(no[0], no[1], no[2], na, no[3], no[4], mem_in=h_tg_next.float())
         not_term = (1.0 - cw["terminal"][a]).unsqueeze(-1)
-        y = cw["reward"][a].float() + self.gamma * not_term * torch.minimum(tq1.float(), tq2.float())
+        tq1, tq2 = tq1.float(), tq2.float()
+        lower = (scalar_q(tq1, self.w_prox) <= scalar_q(tq2, self.w_prox)).unsqueeze(-1)
+        y = cw["reward"][a].float() + self.gamma * not_term * torch.where(lower, tq1, tq2)
         return y, h_on.float()
 
     def _critic_core(self, cw: dict) -> torch.Tensor:

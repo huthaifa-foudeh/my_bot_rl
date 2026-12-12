@@ -65,6 +65,7 @@ Result of Stage 0: section 5.1.
 | The Q heads train in low precision | Last layer of each Q head and the TD target in FP32 | Small differences between Q values matter |
 | The robot does not know how far the goal is when it is far away | log(1 + distance to goal) added to the dynamics input | The goal encoding saturates with distance |
 | Teacher episodes enter the TD loss | Teacher episodes are marked as a whole; TD learns from student rows only, and teacher rows add a BC term in proportion to their share of the batch | Teacher actions come from a different policy |
+| The clipped double-Q minimum is taken element-wise over the 48 channels | Since 2026-12-12 the TD target takes, per sample, the whole 48-D vector of the twin whose `scalar_q` is lower (section 5.2) | Taking the minimum channel by channel piles up the twins' disagreement across the channels. The critic then expected many times the tilt and proximity cost the robot met, and the robot grew too cautious |
 
 ### 3.2 Gaps we had to fill
 
@@ -522,7 +523,70 @@ If this part keeps growing after the change, the penalty was not the only cause.
   across this change.
 - **First check.** After the restart, Q started at −6.7, as in the second attempt.
 
-*In progress: whether Q stays stable without the cut penalty, and whether the visit features then help phase 5.*
+**Result of the third attempt (21:36 to 09:10 the next morning): Q fell again, and success collapsed.**
+- **Q at episode starts.** It went from −6.4 to about −7.3 in the first hour and stayed there until about 23:15. Then
+  it fell to about −10.5 by 03:00–04:00 and partly recovered, to between −7.6 and −8.8 from 06:00 on.
+- **Success.** w0 reached the goal in 41 of 796 episodes (5.2 %), the workers in 102 of 2,251 (4.5 %). SR100 was
+  14–18 % in the first hour, then fell to 2–9 % and stayed there.
+- **Driving.** In the newest replay (saved at 08:45), 93–99 % of the episodes ended truncated. Over those three hours
+  the proximity cost per step fell four- to five-fold (from −0.012 to −0.003), while the goal reward per step got worse
+  (from −0.052 to −0.059). The robot kept away from walls and made less progress toward the goal.
+- **The data were right.** The cut transitions read −0.07 in the goal head (median), not −3.
+
+**Diagnosis: the critic is pessimistic, and the per-channel twin minimum makes it so.** We compared each saved critic
+with the discounted return the robot actually collected, on one fixed sample of the 08:45 replay. At episode starts the
+bootstrap at the end of the episode weighs only about 0.98^T ≈ 0.05, so there the comparison barely depends on the
+critic. lin = mean(goal) + 0.35 mean(tilt) + 0.5 mean(prox); "twin gap" is the mean |Q1 − Q2| per channel.
+
+| Critic saved at | Q (lin) at episode starts | Return collected (lin) | Q − return: goal / tilt / prox | Twin gap: goal / tilt / prox |
+|---|---|---|---|---|
+| 15:44 (start) | −4.70 | −2.96 | +1.01 / −2.40 / −3.82 | 1.48 / 0.40 / 0.87 |
+| 21:55 | −5.14 | −2.85 | +0.60 / −2.56 / −3.97 | 1.09 / 0.44 / 0.82 |
+| 00:55 | −7.70 | −3.03 | −1.33 / −2.90 / −4.64 | 0.77 / 0.46 / 0.86 |
+| 03:55 | −8.47 | −3.04 | −2.14 / −2.80 / −4.62 | 0.76 / 0.46 / 0.86 |
+| 07:05 | −7.73 | −2.90 | −1.67 / −2.71 / −4.42 | 0.62 / 0.42 / 0.64 |
+| 09:00 (near the end) | −7.35 | −2.83 | −1.78 / −2.55 / −3.69 | 0.15 / 0.09 / 0.16 |
+
+- **Mostly bias, not a worse return.** The return collected stayed between −2.8 and −3.0, while Q fell from −4.7 to
+  −8.5 and came back to −7.4.
+- **Tilt and proximity.** These heads sat 2.3–2.9 and 3.7–4.6 below the return at every saved critic, 15:44
+  included. The tilt and proximity rewards per step average only −0.002 to −0.003 and −0.002 to −0.015, so those
+  returns are a few tenths at most. The critic expected many times the cost the robot met.
+
+To find the source, we split the TD target at the next state into its parts. The numbers below are per-step
+differences, on 4,096 replay rows, multiplied by γ/(1 − γ) ≈ 49, a rough measure of how far each part can build up
+over the horizon (goal / tilt / prox):
+
+| Critic | Target smoothing noise | Minimum channel by channel | One twin, the one with the lower `scalar_q` |
+|---|---|---|---|
+| 15:44 | −0.16 / −0.02 / −0.10 | −34.1 / −9.7 / −19.8 | −30.3 / −4.7 / −10.6 |
+| 09:00 | −0.06 / −0.00 / −0.03 | −4.7 / −3.0 / −4.9 | −2.7 / −1.3 / −2.4 |
+
+- **Target smoothing adds almost nothing.**
+- **The per-channel minimum dominates.** Each of the 48 channels takes the lower twin on its own, so the twins'
+  disagreement piles up across the channels and then over about 49 steps of horizon.
+- **The ×49 figures overstate the 15:44 case.** There the twins differed by a steady offset (1.48 on the goal head),
+  and training closes an offset rather than compounding it. The direction matches the run, though: Q fell while the
+  twins disagreed and began to recover as the gap closed (0.77 at 03:55, 0.15 at 09:00).
+- **One whole twin per sample** is TD3's own rule, applied to the value the actor maximises. It halves the build-up in
+  the tilt and proximity heads (−8.2 → −4.3 in lin for the 09:00 critic).
+- **Why the robot got worse.** An actor that maximises a critic which overstates the cost of walls and tilt learns to
+  keep away from walls and to drive timidly. The replay shows exactly that. In the long, narrow mazes of phase 5 this
+  means circling until the novelty cut.
+- **The first two attempts in this light.** All three attempts started from the same 15:44 critic, whose twins
+  disagreed most. The −3 cut penalty and the timer added to the fall, but were not its main cause.
+
+**Change at 09:10 on 2026-12-12: one whole twin in the TD target, from the same start.**
+- **`TD3AgentV3.td_target`** now takes, per sample, the whole 48-D vector of the twin whose `scalar_q` is lower. Before,
+  it took the minimum channel by channel, as the specification prescribes (section 3.1).
+- **Same start as the third attempt.** We went back to the state saved at 15:44 and its replay without the cut
+  penalty, again with 383 transitions patched. The timer stays at 0 and `CUT_PENALTY` at 0, so the target rule is the
+  only difference from the third attempt.
+- **The third attempt is kept** in `~/my_bot_rl_backups/v3_visit_nocutpen_2026-12-12/`: agent, replay, report and logs.
+- **Tests.** All 48 unit tests pass, including a new one for the target rule.
+
+*In progress: whether the critic stays close to the returns with the new rule, and whether phase-5 success then holds
+or rises.*
 
 ## 6. Reproducing
 
