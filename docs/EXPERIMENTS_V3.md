@@ -656,7 +656,48 @@ student episodes), with the start heading measured against the geodesic descent 
 - **Reading the numbers from now on.** The workers' success now includes assisted episodes, so w0's success is the
   measure of the student.
 
-*In progress: whether the assisted K-turns teach the student to turn round, so that w0's phase-5 success rises.*
+**Result after three hours (12:31 to 15:40): w0's phase-5 success doubled, and the student now turns round on its
+own.**
+
+- **w0, the pure student.**
+  - It won 25.0 % of 192 episodes, against 12.1 % of 207 in the whole fourth attempt.
+  - Its SR100 rose from 9 % at the restart to 30 % at 15:40.
+  - By 40-minute block: 17.4 % (46 episodes), 21.4 % (42), 24.3 % (37), 40.0 % (40), 24.0 % (25).
+- **Workers.**
+  - They won 51.2 % of 404 episodes; 327 of those episodes were assisted.
+  - The share of assisted episodes fell from 90 % in the first block to 77 % in the last, and their success rose
+    from 41 % to 53 %.
+  - Takeovers drove 29 % of the workers' steps, 2.6 per assisted episode.
+
+w0's success by path length:
+
+| w0, phase 5 | < 8 m | 8–11 m | 11–14 m | 14–18 m | ≥ 18 m | All |
+|---|---|---|---|---|---|---|
+| Fourth attempt (207 episodes) | 39 % (28) | 17 % (58) | 7 % (45) | 3 % (33) | 0 % (43) | 12.1 % |
+| With assist (192 episodes) | 62 % (32) | 35 % (55) | 10 % (30) | 8 % (39) | 8 % (36) | 25.0 % |
+
+Episodes that start facing away from the path, in two replays: the fourth attempt's last one (12:30) and the newest
+384 episodes of the assisted run (backup of 15:25):
+
+| Start facing away | Episodes | Goal | Faced the path by step 30 | Turned before any help | Reversing share of own steps |
+|---|---|---|---|---|---|
+| Fourth attempt | 200 | 2.5 % | 9.5 % | 16.5 % | 0.43 |
+| With assist | 137 | 39.4 % | 30.7 % | 40.9 % | 0.25 |
+
+- **"By step 30" is the clean measure.** No takeover can start before step 30, so every episode is pure student up
+  to there. The share that turned round in that window tripled.
+- **Without help.** 63 % of the facing-away episodes were helped. The unhelped ones (w0, and workers that never
+  stalled for 30 steps) reached the goal 31.4 % of the time, against 2.5 % before.
+- **Less shuffling.** Over all episodes, the share of the student's own steps spent reversing fell from 0.34 to 0.21.
+- **The critic.**
+  - At 15:40 it fits its one-step targets (Q − y is +0.06), but sits 1.49 below the logged returns: −1.26 on the
+    goal channel, −0.16 on tilt, −0.35 on proximity.
+  - This gap is expected while the teacher still drives 29 % of the workers' steps. The logged returns include its
+    takeovers, while the critic's targets follow the student's own actions.
+  - The last w0 line shows Q −2.71, against −2.9 to −3.5 in the fourth attempt.
+- **Next.** Training continues unchanged. The gate to phase 6 needs w0's SR100 at 50 %.
+
+*In progress: whether w0 reaches the 50 % gate to phase 6.*
 
 ## 6. Reproducing
 
