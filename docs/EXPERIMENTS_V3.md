@@ -585,8 +585,78 @@ over the horizon (goal / tilt / prox):
 - **The third attempt is kept** in `~/my_bot_rl_backups/v3_visit_nocutpen_2026-12-12/`: agent, replay, report and logs.
 - **Tests.** All 48 unit tests pass, including a new one for the target rule.
 
-*In progress: whether the critic stays close to the returns with the new rule, and whether phase-5 success then holds
-or rises.*
+**Result of the fourth attempt (09:10 to 12:30): the critic now matches the returns, but success still fell.**
+- **Critic.** At 12:10 (it 442,410), at the episode starts of the newest replay, the critic expected −1.39 and the
+  robot collected −1.39. Per head, Q − G was +0.54 (goal), −0.45 (tilt) and −0.77 (proximity); in the third attempt
+  tilt and proximity had been 2.3–2.9 and 3.7–4.6 below the returns. The twins differed by only 0.21 / 0.08 / 0.21.
+  The logged Q rose from −6.0 after the restart to between −2.9 and −3.5 and stayed there.
+- **Success.** By 12:10, w0 reached the goal in 24 of 186 episodes (12.9 %) and the workers in 77 of 577 (13.3 %).
+  In 40-minute blocks it fell slowly: 16.7, 13.8, 12.1, 11.9 and 10.8 % of all student episodes, and 34, 27, 23,
+  25 and 21 % on paths under 11 m. So a sound critic was not enough.
+
+**Where the student fails in phase 5.** Student success by path length to the goal, from the course logged before
+each episode:
+
+| Path length | < 8 m | 8–11 m | 11–14 m | 14–18 m | ≥ 18 m |
+|---|---|---|---|---|---|
+| First 35 min of phase 5, 2026-12-11 (179 episodes) | 63 % (30) | 12 % (43) | 6 % (36) | 7 % (28) | 0 % (42) |
+| Fourth attempt (794 episodes) | 54 % (114) | 13 % (228) | 7 % (160) | 2 % (144) | 1 % (148) |
+
+- **Phase 5 was too hard from its first episodes.** In phase 4 the same student reached 51 % on 8–10 m paths (table
+  above); in phase 5 it reached 12 % on 8–11 m paths. Phase 5 has fewer openings in the maze walls (`p_punch` 0.46 →
+  0.35), no cap on the detour (2.2 × the straight distance → none), half of the starts at a random distance, and half
+  of them facing away from the goal (phase 4: 35 %).
+- **Success falls with the detour.** Fourth attempt, by path length over straight distance: < 1.3: 28 % (282);
+  1.3–1.8: 9 % (254); 1.8–2.5: 2 % (147); ≥ 2.5: 3 % (111).
+- **Every failure was a novelty cut.** 85 % of the episodes ended by the novelty cut and none by the step limit. The
+  cuts came after a median of 118 steps (10th percentile 90, 90th 191): the robot found nothing new after about
+  30 steps.
+
+**The robot does not circle: it is stuck in one cell, trying to turn round.** From the replay saved at 12:05 (529
+student episodes), with the start heading measured against the geodesic descent direction:
+
+| Start | Episodes | Goal | Never faced the path | Reversing steps | Steps in the last cell |
+|---|---|---|---|---|---|
+| Facing away (cos < −0.3) | 203 | 3.4 % | 82 % | 41 % | 91 |
+| Facing the path (cos > 0.5) | 239 | 21.3 % | 0 % | 28 % | 91 |
+| Sideways | 87 | 2.3 % | 41 % | 34 % | 91 |
+
+- **One cell to the end.** In a cut episode the robot spent its last ~91 steps in one 1 m cell. It reversed in 36 %
+  of its steps; in successful episodes it reversed in 15 %.
+- **The robot is car-like.** It steers its front wheels up to 0.62 rad and cannot turn on the spot. Turning round in
+  a 1 m corridor, at the start or in a dead end, takes a K-turn: reverse with the wheels turned one way, drive forward
+  with them turned the other way, and repeat. The student rocks back and forth without turning. Gaussian action
+  noise does not find that coordinated sequence, and the critic, which has never seen one, cannot value it.
+- **The A* teacher can do it** (`env/heuristic_teacher.py`: K-turns of 4 reverse and 5 forward steps). In phase 4 it
+  drove whole episodes, about 10 % of the replay, and the actor saw them only through BC at λ 0.25, with no gain. Two
+  reasons:
+  - Most teacher rows showed easy corridor driving, not the turn the student lacks.
+  - The RL term is −0.35·Q/|Q|, and BC is a mean over the 20-D plan, so λ 0.25 pulls an action with about a tenth of
+    RL's force.
+
+**Change at 12:31 on 2026-12-12: the teacher takes over when a worker's student is stuck.**
+- **When the teacher drives.** In the workers' student episodes, the A* teacher builds its map from every scan. After
+  30 steps without spatial novelty it drives for 30 steps (about three K-turn cycles and the way on), then hands
+  back. It takes over at most 4 times per episode, with at least 20 student steps in between. w0 stays a pure
+  student, so the promotion gate is unchanged.
+- **The teacher's rows stay student rows.** They enter the TD loss and the RL term, so the critic learns what a
+  K-turn is worth.
+- **BC on the teacher's rows.** A new per-row replay flag, `assist`, adds BC towards the teacher's plan at λ = 2.0
+  (`lambda_bc_assist`), so on those rows imitation pulls about as hard as RL.
+- **Same state, no rollback.** The run continues from the fourth attempt's last save (it 453,439; 65,471 replay
+  transitions), because its critic matches the returns. A copy is in
+  `~/my_bot_rl_backups/v3_run4_before_assist_2026-12-12/`.
+- **Code.**
+  - `agent/v3_common.py`: `run_episode` and the `ASSIST_*` constants.
+  - `agent/replay_v3.py`: the `assist` flag.
+  - `agent/td3_v3.py`: `lambda_bc_assist`.
+  - `env/heuristic_teacher.py`: `observe` and `reset_controller`.
+  - `scripts/worker_v3.py`.
+- **Tests.** All 53 tests pass, 5 of them new in `test/test_assist_v3.py`.
+- **Reading the numbers from now on.** The workers' success now includes assisted episodes, so w0's success is the
+  measure of the student.
+
+*In progress: whether the assisted K-turns teach the student to turn round, so that w0's phase-5 success rises.*
 
 ## 6. Reproducing
 

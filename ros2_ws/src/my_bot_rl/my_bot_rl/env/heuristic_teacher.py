@@ -82,6 +82,11 @@ class PheromoneTeacher:
 
     def reset(self):
         self.occ.fill(0.0)
+        self.reset_controller()
+
+    def reset_controller(self):
+        """Forget the driving state (K-turn legs, stall history, cached plan) but keep the occupancy map: run_episode's
+        assist hands the teacher a student episode midway, with the map the student's scans have built (observe)."""
         self.pos_history.clear()
         self.reverse_steps_left = 0
         self.forward_commit_steps = 0
@@ -90,6 +95,11 @@ class PheromoneTeacher:
         self.prev_steer = 0.0
         self.step_count = 0
         self.cached_path = None
+
+    def observe(self, lidar_256: np.ndarray, robot_x: float, robot_y: float, robot_yaw: float):
+        """Add one scan to the occupancy map without driving (the student drives)."""
+        clean_r = np.where(np.isfinite(lidar_256) & (lidar_256 >= 0.05), lidar_256, 12.0).astype(np.float32)
+        self._update_occupancy(clean_r, float(robot_x), float(robot_y), float(robot_yaw))
 
     def _world_to_grid(self, x: float, y: float):
         ix = int(np.clip(round((x - self.x_min) / self.cell_size), 0, self.nx - 1))

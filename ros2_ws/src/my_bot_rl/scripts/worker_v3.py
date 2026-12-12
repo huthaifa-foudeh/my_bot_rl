@@ -62,13 +62,14 @@ def main():
             mode = v3.worker_mode(st, phase, have_actor=last_mtime > 0.0, u=rng.random())
             ep, summ = v3.run_episode(
                 env, policy, phase, mode, noise=noise, max_h=rng.uniform(0.08, 0.18),
-                teacher_noise=(0.0 if ep_i % 3 == 0 else 0.12), astar_teacher=astar)
+                teacher_noise=(0.0 if ep_i % 3 == 0 else 0.12), astar_teacher=astar, assist=v3.ASSIST)
             summ["worker"] = wid
             v3.save_episode_chunk(ep, summ, wid)
             log.info(
                 f"[v3 w{wid} ep {ep_i}/{args.max_episodes} | P{phase} {mode:13s}] steps={summ['steps']:3d} "
                 f"reason={summ['reason']}{'/' + summ['cut'] if summ.get('cut') else ''} dist={summ['dist']:.2f}m "
-                f"wall={summ['wall_s']:.0f}s stereo={env.stereo_ms:.0f}ms")
+                f"wall={summ['wall_s']:.0f}s stereo={env.stereo_ms:.0f}ms"
+                + (f" assist={summ['assists']}x{summ['assist_steps']}" if summ.get("assists") else ""))
     except KeyboardInterrupt:
         pass
     finally:

@@ -13,6 +13,8 @@ Flags per transition:
               but not terminal), and the target bootstraps through them (review 2.4, Pardo et al. 2018).
   is_teacher  whole-episode flag (spec invariant 1): teacher rows are kept out of the TD loss and supervise the actor
               through proportional BC only.
+  assist      per transition: the A* teacher drove this step of a student episode (v3_common.run_episode's assist).
+              Still a student row (TD loss, RL term); the actor also imitates teacher_u there (lambda_bc_assist).
 
 Windows (review fix A). sample_windows(B, burn_in, train_steps, rows) draws B anchor transitions uniformly from the
 chosen rows and returns, for each, the positions [anchor - burn_in, anchor + train_steps - 1] clamped to the anchor's
@@ -61,6 +63,7 @@ class EpisodeReplayV3:
         self.done = np.zeros((cap,), dtype=np.float32)
         self.terminal = np.zeros((cap,), dtype=np.float32)
         self.is_teacher = np.zeros((cap,), dtype=np.float32)
+        self.assist = np.zeros((cap,), dtype=np.float32)
         self.phase = np.zeros((cap,), dtype=np.int8)
         self.step = np.full((cap,), -1, dtype=np.int32)
         self.ep_id = np.full((cap,), -1, dtype=np.int64)
@@ -73,7 +76,8 @@ class EpisodeReplayV3:
     def add_episode(self, ep: dict) -> int:
         """
         ep: observation arrays with T + 1 rows (depth, lidar, goal, tilt, proprio, mem, optional geo_dir and visit),
-        transition arrays with T rows (action, reward, terminal, optional teacher_u), and scalars is_teacher, phase.
+        transition arrays with T rows (action, reward, terminal, optional teacher_u and assist), and scalars
+        is_teacher, phase.
         A missing visit (a chunk from a worker older than the visit features) is stored as zeros, which real rows never
         are (the current cell has been visited at least once). Returns T.
         """
@@ -109,6 +113,9 @@ class EpisodeReplayV3:
         self.done[slots[-1]] = 1.0
         self.terminal[slots[-1]] = 0.0
         self.is_teacher[slots] = 1.0 if bool(ep.get("is_teacher", False)) else 0.0
+        self.assist[slots] = 0.0
+        if "assist" in ep:
+            self.assist[tr] = np.asarray(ep["assist"], dtype=np.float32).reshape(n_tr)
         self.phase[slots] = int(ep.get("phase", 0))
         self.step[slots] = np.arange(n, dtype=np.int32)
         self.ep_id[slots] = self.next_ep_id
@@ -197,6 +204,7 @@ class EpisodeReplayV3:
             "done": t(self.done[idx]),
             "terminal": t(self.terminal[idx]),
             "is_teacher": t(self.is_teacher[idx]),
+            "assist": t(self.assist[idx]),
             "next_depth": t(self.depth[nidx]),
             "next_lidar": t(self.lidar[nidx], np.float32),
             "next_goal": t(self.goal[nidx]),
@@ -209,7 +217,7 @@ class EpisodeReplayV3:
     # ------------------------------------------------------------------ persistence
     _ALL = ("depth", "lidar", "goal", "tilt", "proprio", "mem", "geo_dir", "action", "teacher_u", "reward", "done",
             "terminal", "is_teacher", "phase", "step", "ep_id", "valid")
-    _OPTIONAL = ("visit",)                               # newer than the first saved replays: zeros when missing
+    _OPTIONAL = ("visit", "assist")                      # newer than the first saved replays: zeros when missing
 
     def save(self, dir_path: str) -> int:
         os.makedirs(dir_path, exist_ok=True)

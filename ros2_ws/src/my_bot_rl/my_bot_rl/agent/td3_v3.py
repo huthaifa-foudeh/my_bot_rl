@@ -21,7 +21,9 @@ TD3AgentV3.load then starts fresh optimisers, with the actor LR ramp of start_ac
 
 Spec invariant 1: teacher episodes (whole-episode is_teacher flag) never enter the TD loss; in the actor loss the
 critic term is evaluated on student rows only, and teacher rows add a proportional BC term
-lambda_bc * mean_over_batch(is_teacher * MSE(y, teacher_u)) plus the recurrent observer losses.
+lambda_bc * mean_over_batch(is_teacher * MSE(y, teacher_u)) plus the recurrent observer losses. Rows the A* teacher
+drove inside a student episode (replay "assist") are student rows, in the TD loss and the critic term, and add
+lambda_bc_assist * mean_over_batch(assist * MSE(y, teacher_u)).
 
 Observer losses (training-only heads, not part of the deployed actor):
   L_mem,aux (19-D): next goal / 8, mean |wheel omega|, exp(-0.5 * min range) of 16 LiDAR sectors (as v2).
@@ -94,6 +96,7 @@ class TD3AgentV3:
         lambda_mem_aux: float = 0.25,
         lambda_mem_geo: float = 0.10,
         lambda_bc: float = 0.25,
+        lambda_bc_assist: float = 2.0,
         w_prox: float = 0.50,
         sat_thresh: float = 1.8,
         lidar_dropout_prob: float = 0.0,
@@ -118,6 +121,9 @@ class TD3AgentV3:
         self.lambda_pred, self.lambda_smooth, self.lambda_sat = float(lambda_pred), float(lambda_smooth), float(lambda_sat)
         self.lambda_mem_aux, self.lambda_mem_geo = float(lambda_mem_aux), float(lambda_mem_geo)
         self.lambda_bc, self.w_prox, self.sat_thresh = float(lambda_bc), float(w_prox), float(sat_thresh)
+        # BC on assist rows (replay_v3 "assist"). The RL term is -rl_scale * Q / |Q| and BC is a mean over the 20-D
+        # plan, so lambda_bc = 0.25 pulls an action with about a tenth of RL's force; 2.0 makes them about equal.
+        self.lambda_bc_assist = float(lambda_bc_assist)
         self.lidar_dropout_prob = float(lidar_dropout_prob)
         self.smooth_sigma, self.smooth_clip, self.rl_scale = float(smooth_sigma), float(smooth_clip), float(rl_scale)
         self.grad_clip = float(grad_clip)
@@ -238,7 +244,7 @@ class TD3AgentV3:
         """Every Python float the captured steps read: a change recaptures."""
         return (self.w_prox, self.lidar_dropout_prob, self.rl_scale, self.lambda_pred, self.lambda_smooth,
                 self.lambda_sat, self.lambda_mem_aux, self.lambda_mem_geo, self.sat_thresh, self.grad_clip,
-                self.gamma, self.smooth_sigma, self.smooth_clip)
+                self.gamma, self.smooth_sigma, self.smooth_clip, self.lambda_bc_assist)
 
     def _run(self, name: str, fn, w: dict) -> list:
         """Run one critic or actor step on window w and return its metrics as floats (one device sync).
@@ -446,7 +452,10 @@ class TD3AgentV3:
                 qc = scalar_q(q, self.w_prox)
                 qn = _wmean(qc.abs(), stud).detach().clamp(2.0, 5.0)
                 rl = -self.rl_scale * _wmean(qc, stud) / qn
-                bc = ((m * teach) * ((u["y"][k] - aw["teacher_u"][pos]) ** 2).mean(-1)).sum() / m.sum().clamp(min=1.0)
+                err = ((u["y"][k] - aw["teacher_u"][pos]) ** 2).mean(-1)
+                den = m.sum().clamp(min=1.0)
+                bc = ((m * teach) * err).sum() / den
+                bca = ((m * aw["assist"][pos]) * err).sum() / den if "assist" in aw else torch.zeros_like(bc)
                 if k < ts - 1:
                     tgt, mp = u["y"][k + 1][:, :14].detach(), aw["train_mask"][k + 1]
                 else:
@@ -456,9 +465,10 @@ class TD3AgentV3:
                 sat = _wmean((F.relu(u["pre"][k].abs() - self.sat_thresh) ** 2).mean(-1), m)
                 aux, geo = self._observer_losses(aw, pos, u["h_out"][k], alive)
                 step = (rl + self.lambda_pred * pred + self.lambda_smooth * smooth + self.lambda_sat * sat
-                        + self.lambda_mem_aux * aux + self.lambda_mem_geo * geo + bc_weight * bc)
+                        + self.lambda_mem_aux * aux + self.lambda_mem_geo * geo + bc_weight * bc
+                        + self.lambda_bc_assist * bca)
                 tot = tot + step / ts
-                for key, val in (("rl", rl), ("bc", bc), ("pred", pred), ("smooth", smooth), ("sat", sat),
+                for key, val in (("rl", rl), ("bc", bc + bca), ("pred", pred), ("smooth", smooth), ("sat", sat),
                                  ("aux", aux), ("geo", geo)):
                     parts[key] = parts[key] + val.detach() / ts
             self.actor_opt.zero_grad(set_to_none=True)

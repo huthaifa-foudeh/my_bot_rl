@@ -17,6 +17,14 @@ later stages, the 20% actor-only LiDAR dropout, starts with the mazes):
 Success rates count w0's deterministic student episodes only (as v2); workers add exploration noise.
 Teacher episodes never enter the TD loss; the actor imitates them through the BC term on teacher rows.
 
+Assist (MY_BOT_RL_V3_ASSIST=1, the default; workers only, so w0 and the promotion gate stay pure student): in a
+student episode the A* teacher builds its map from every scan, and after ASSIST_AFTER steps without spatial novelty it
+drives for ASSIST_STEPS steps (its K-turn and the way on), then hands back. In phase 5 the student ended 85% of its
+episodes stuck in one 1 m cell: a car-like robot that must turn round in a 1 m corridor needs a K-turn, and noise does
+not find one (docs/EXPERIMENTS_V3.md, 5.3). The teacher's rows stay student rows (TD loss and RL term, so the critic
+learns what a K-turn is worth) and carry ep["assist"] = 1, which adds BC towards the teacher's plan at
+lambda_bc_assist.
+
 Visit features (MY_BOT_RL_V3_VISIT_FEATURES=1, default 0): the actor and critic also read the env's 6 visit features
 (env/nav_env_v3.py:visit_features). Episodes always carry them (ep["visit"]), so the replay holds real ones whenever
 the flag is switched on; the learner and every worker must run with the same value.
@@ -35,6 +43,11 @@ STATE_FILE = os.path.join(CHUNK_DIR, "v3_state.json")
 WARMUP_TEACHER_EPISODES = int(os.environ.get("MY_BOT_RL_V3_WARMUP_EPS", "12"))   # overrides for smoke tests
 BC_STEPS = int(os.environ.get("MY_BOT_RL_V3_BC_STEPS", "2000"))
 VISIT_FEATURES = os.environ.get("MY_BOT_RL_V3_VISIT_FEATURES", "0").strip() == "1"
+ASSIST = os.environ.get("MY_BOT_RL_V3_ASSIST", "1").strip() == "1"
+ASSIST_AFTER = 30          # steps without novelty before the teacher takes over (the novelty cut comes at 90)
+ASSIST_STEPS = 30          # ~3 K-turn cycles of 4 reverse + 5 forward steps (~70 deg each), then the way on
+ASSIST_GAP = 20            # student steps between two takeovers
+ASSIST_MAX = 4             # takeovers per episode
 BC_GATE = 0.07
 STAGE4_PHASES = (5, 6, 7, 8)
 WORKER_NOISE = (0.14, 0.20, 0.26, 0.32)
@@ -119,12 +132,14 @@ def next_balanced_phase(worker_id: int, rng: random.Random) -> int:
 
 # ------------------------------------------------------------------ one episode
 def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: float = 0.14,
-                teacher_noise: float = 0.0, astar_teacher=None):
+                teacher_noise: float = 0.0, astar_teacher=None, assist: bool = False):
     """
     mode: "student" (policy + Gaussian noise), "teacher_v1" (v1 heuristic teacher drives, its 20-D plan is the
     label), "teacher_astar" (SLAM + A* teacher drives, label = its plan). The policy runs every step in all modes, so
     the stored memory h_t is what the actor would carry along this trajectory. It also gets the visit features of each
     observation (env.current_visit_feat after the reset, info["visit_feat"] after a step), read if its flag is on.
+    assist (student mode with an astar_teacher): the teacher takes over when the student is stuck (module docstring);
+    ep["assist"] marks the rows it drove.
     Returns (episode dict for EpisodeReplayV3.add_episode, summary dict).
     """
     from ..env.heuristic_teacher import compute_v1_teacher_trajectory_20d
@@ -141,23 +156,38 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
     zero = np.zeros(20, dtype=np.float32)
     zero_visit = np.zeros_like(visit)
     ret, info, step = 0.0, {"reason": "running", "goal_dist": float("nan"), "terminal": False}, 0
+    assist_on = bool(assist) and mode == "student" and astar_teacher is not None
+    novelty = getattr(env, "_novelty", None)
+    drive_left, last_end, n_assist, assisted_rows = 0, -10 ** 6, 0, []
     for step in range(1, env.active_max_steps + 1):
         a_pol, _, _, h_out = policy.act(obs, visit=visit)
+        if (assist_on and drive_left == 0 and n_assist < ASSIST_MAX and novelty is not None
+                and novelty.since >= ASSIST_AFTER and step - last_end > ASSIST_GAP):
+            drive_left, n_assist = ASSIST_STEPS, n_assist + 1
+            astar_teacher.reset_controller()
+        assisted = drive_left > 0
         if mode == "teacher_v1":
             label = compute_v1_teacher_trajectory_20d(obs[1], obs[2]).astype(np.float32)
             a = label[:6] + np.random.normal(0.0, teacher_noise, size=6).astype(np.float32)
             a = np.clip(a, -0.95, 0.95)
-        elif mode == "teacher_astar":
+        elif mode == "teacher_astar" or assisted:
             label = astar_teacher.compute_trajectory_20d(obs[1], obs[2], robot_x=env.robot_x, robot_y=env.robot_y,
                                                          robot_yaw=env.robot_yaw).astype(np.float32)
             eps = np.random.normal(0.0, 0.03, size=6).astype(np.float32)
             eps[1::2] *= 0.62
             a = np.clip(label[:6] + eps, -0.98, 0.98)
         else:
+            if assist_on:
+                astar_teacher.observe(obs[1], env.robot_x, env.robot_y, env.robot_yaw)
             label = zero
             eps = np.random.normal(0.0, noise, size=6).astype(np.float32) if noise > 0.0 else np.zeros(6, np.float32)
             eps[1::2] *= 0.62
             a = np.clip(a_pol + eps, -1.0, 1.0)
+        if assisted:
+            drive_left -= 1
+            if drive_left == 0:
+                last_end = step
+        assisted_rows.append(1.0 if assisted else 0.0)
         a = a.astype(np.float32)
         a[1::2] = np.clip(a[1::2], -0.62, 0.62)
         obs, r, done, info = env.step(a)
@@ -191,11 +221,13 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
         "teacher_u": np.asarray(labels, dtype=np.float32),
         "reward": np.asarray(rews, dtype=np.float32),
         "terminal": np.asarray(terms, dtype=np.float32),
+        "assist": np.asarray(assisted_rows, dtype=np.float32),
         "is_teacher": mode.startswith("teacher"),
         "phase": int(phase),
     }
     summary = {
         "phase": int(phase), "mode": mode, "steps": int(step), "reason": info.get("reason", "?"),
+        "assists": int(n_assist), "assist_steps": int(sum(assisted_rows)),
         "cut": info.get("cut"), "success": int(info.get("reason") == "goal_reached"),
         "rollover": int(info.get("reason") == "rollover"), "dist": round(float(info.get("goal_dist", 0.0)), 2),
         "return": round(ret, 3), "sim_s": round(0.3 * step, 1), "wall_s": round(time.time() - t0, 1),
