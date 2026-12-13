@@ -723,7 +723,19 @@ Episodes that start facing away from the path, in two replays: the fourth attemp
 - **State.** Same state, no rollback (it 1,112,822); a copy is in
   `~/my_bot_rl_backups/v3_run5_before_dagger_2026-12-13/`. The run is set to stop by itself after 6 hours (15:55).
 
-*In progress: whether DAgger lifts w0 above 35 % on phase 5.*
+**Result of the six DAgger hours (09:55 to 16:01): no gain.**
+
+| Phase 5 | w0 | Workers |
+|---|---|---|
+| 00:00 to 09:54, without DAgger | 35.2 % (546 episodes) | 56.0 % (1,299 episodes) |
+| 09:55 to 16:01, with DAgger | 32.6 % (319 episodes) | 50.4 % (746 episodes) |
+
+- **w0 by path length.** Its success in each band was unchanged: 66 %, 49 %, 30 %, 21 % and 10 % from the shortest
+  paths to the longest.
+- **Workers.** Their success fell by 6 points.
+- **End of the run.** At 16:01 w0's SR25 was 20 % and its SR100 31 %. The logged Q fell from −0.7 to −3.7.
+- **Conclusion.** Pulling the actor towards the teacher on every step did not help. The run stopped by itself at
+  16:01, as planned.
 
 ## 6. Reproducing
 
