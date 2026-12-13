@@ -48,6 +48,10 @@ ASSIST_AFTER = 30          # steps without novelty before the teacher takes over
 ASSIST_STEPS = 30          # ~3 K-turn cycles of 4 reverse + 5 forward steps (~70 deg each), then the way on
 ASSIST_GAP = 20            # student steps between two takeovers
 ASSIST_MAX = 4             # takeovers per episode
+# DAgger: on the student's own steps of an assisted (worker) episode the teacher still computes its plan, stored as
+# the label with this weight in ep["assist"] (takeover rows weigh 1). The student then learns what the teacher would
+# do in the states the student itself reaches, not only in the stuck ones. 0 turns it off.
+DAGGER_W = float(os.environ.get("MY_BOT_RL_V3_DAGGER_W", "0.25"))
 BC_GATE = 0.07
 STAGE4_PHASES = (5, 6, 7, 8)
 WORKER_NOISE = (0.14, 0.20, 0.26, 0.32)
@@ -177,9 +181,12 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
             eps[1::2] *= 0.62
             a = np.clip(label[:6] + eps, -0.98, 0.98)
         else:
-            if assist_on:
-                astar_teacher.observe(obs[1], env.robot_x, env.robot_y, env.robot_yaw)
             label = zero
+            if assist_on and DAGGER_W > 0.0:
+                label = astar_teacher.compute_trajectory_20d(obs[1], obs[2], robot_x=env.robot_x, robot_y=env.robot_y,
+                                                             robot_yaw=env.robot_yaw).astype(np.float32)
+            elif assist_on:
+                astar_teacher.observe(obs[1], env.robot_x, env.robot_y, env.robot_yaw)
             eps = np.random.normal(0.0, noise, size=6).astype(np.float32) if noise > 0.0 else np.zeros(6, np.float32)
             eps[1::2] *= 0.62
             a = np.clip(a_pol + eps, -1.0, 1.0)
@@ -187,7 +194,7 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
             drive_left -= 1
             if drive_left == 0:
                 last_end = step
-        assisted_rows.append(1.0 if assisted else 0.0)
+        assisted_rows.append(1.0 if assisted else (DAGGER_W if assist_on else 0.0))
         a = a.astype(np.float32)
         a[1::2] = np.clip(a[1::2], -0.62, 0.62)
         obs, r, done, info = env.step(a)
@@ -227,7 +234,7 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
     }
     summary = {
         "phase": int(phase), "mode": mode, "steps": int(step), "reason": info.get("reason", "?"),
-        "assists": int(n_assist), "assist_steps": int(sum(assisted_rows)),
+        "assists": int(n_assist), "assist_steps": int(sum(r >= 1.0 for r in assisted_rows)),
         "cut": info.get("cut"), "success": int(info.get("reason") == "goal_reached"),
         "rollover": int(info.get("reason") == "rollover"), "dist": round(float(info.get("goal_dist", 0.0)), 2),
         "return": round(ret, 3), "sim_s": round(0.3 * step, 1), "wall_s": round(time.time() - t0, 1),

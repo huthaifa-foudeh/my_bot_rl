@@ -697,7 +697,33 @@ Episodes that start facing away from the path, in two replays: the fourth attemp
   - The last w0 line shows Q −2.71, against −2.9 to −3.5 in the fourth attempt.
 - **Next.** Training continues unchanged. The gate to phase 6 needs w0's SR100 at 50 %.
 
-*In progress: whether w0 reaches the 50 % gate to phase 6.*
+**Overnight (to 09:50 on 2026-12-13): w0 levelled off at about 35 %.**
+
+| w0, phase 5 | < 8 m | 8–11 m | 11–14 m | 14–18 m | ≥ 18 m | All |
+|---|---|---|---|---|---|---|
+| 15:40 to 24:00 (475 episodes) | 78 % | 42 % | 24 % | 17 % | 14 % | 34.7 % |
+| 00:00 to 09:50 (546 episodes) | 67 % | 49 % | 29 % | 20 % | 10 % | 35.2 % |
+
+- **Workers.** With takeovers they reached 56 %, so the gap between helped and unhelped episodes stayed about
+  20 points.
+- **Turning round.** Episodes that start facing away faced the path by step 30 in 25 % of cases, no better than the
+  31 % of the evening: the gain from the takeovers had stopped.
+- **How w0 fails.** In w0's last 300 episodes, 65 % ended in novelty cuts (median 138 steps) and 2 % in rollovers.
+
+**Change at 09:54 on 2026-12-13: DAgger labels on the student's own steps.**
+
+- **What changes.** The takeovers teach only the stuck states. Now, in assisted worker episodes, the A* teacher also
+  computes its plan on every step the student drives, and that plan is stored as the label.
+  - Takeover rows keep weight 1 in the BC term, and the student's own rows get `DAGGER_W` = 0.25.
+  - With `lambda_bc_assist` 2.0, the student's own rows are therefore pulled at an effective weight of 0.5.
+  - This is DAgger: the student learns what the teacher would do in the states the student itself reaches.
+- **What stays the same.** The rows stay student rows for the critic, and w0 is still a pure student.
+- **Code.** `agent/v3_common.py` (`DAGGER_W`, 0 turns it off). The assist test now runs with and without DAgger; all
+  54 tests pass.
+- **State.** Same state, no rollback (it 1,112,822); a copy is in
+  `~/my_bot_rl_backups/v3_run5_before_dagger_2026-12-13/`. The run is set to stop by itself after 6 hours (15:55).
+
+*In progress: whether DAgger lifts w0 above 35 % on phase 5.*
 
 ## 6. Reproducing
 

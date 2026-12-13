@@ -4,6 +4,7 @@ student rows with an assist flag, and the actor imitates the teacher there (lamb
 import os
 
 import numpy as np
+import pytest
 import torch
 
 from my_bot_rl.agent import v3_common as v3
@@ -77,7 +78,9 @@ class _ZeroPolicy:
         return np.zeros(6, np.float32), np.zeros(20, np.float32), z, z
 
 
-def test_assist_takes_over_when_stuck_and_hands_back():
+@pytest.mark.parametrize("dagger_w", [0.0, 0.25])
+def test_assist_takes_over_when_stuck_and_hands_back(monkeypatch, dagger_w):
+    monkeypatch.setattr(v3, "DAGGER_W", dagger_w)
     np.random.seed(0)
     n, teach = 200, _Teacher()
     ep, summ = v3.run_episode(_StuckEnv(n), _ZeroPolicy(), phase=5, mode="student", astar_teacher=teach, assist=True)
@@ -88,11 +91,17 @@ def test_assist_takes_over_when_stuck_and_hands_back():
     rows = np.flatnonzero(ep["assist"] > 0.5)
     assert ep["assist"].shape == (n,) and np.array_equal(rows, expect)
     assert summ["assists"] == v3.ASSIST_MAX and summ["assist_steps"] == len(expect)
-    assert teach.resets == v3.ASSIST_MAX and teach.planned == len(expect) and teach.observed == n - len(expect)
+    assert teach.resets == v3.ASSIST_MAX
     student = ep["assist"] < 0.5
     np.testing.assert_allclose(ep["action"][rows], 0.5, atol=0.15)        # the teacher drove these rows
-    assert np.allclose(ep["teacher_u"][rows], 0.5) and not ep["teacher_u"][student].any()
+    assert np.allclose(ep["teacher_u"][rows], 0.5)
     assert not ep["action"][student].any()                                 # the noise-free student drove the rest
+    if dagger_w > 0:   # DAgger: the teacher labels the student's own rows too, at a lower weight
+        assert teach.planned == n and teach.observed == 0
+        assert np.allclose(ep["assist"][student], dagger_w) and np.allclose(ep["teacher_u"][student], 0.5)
+    else:
+        assert teach.planned == len(expect) and teach.observed == n - len(expect)
+        assert not ep["assist"][student].any() and not ep["teacher_u"][student].any()
     assert ep["is_teacher"] is False
 
 
