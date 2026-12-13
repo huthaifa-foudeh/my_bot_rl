@@ -789,6 +789,11 @@ def _graph_all_shortest_from(adj_idx: list, nodes_xy: list, s_i: int) -> dict:
     return dist
 
 
+# Optional cap on the start-goal graph path (m) per phase, set at run time by the v3 curriculum (phase 5 first trains
+# on paths up to 12 m, then on all lengths). Empty = no cap.
+MAX_PATH_M: dict = {}
+
+
 def _graph_shortest_path_len(adj_idx: list, nodes_xy: list, s_i: int, g_i: int) -> float:
     return float(_graph_all_shortest_from(adj_idx, nodes_xy, s_i).get(g_i, float("inf")))
 
@@ -818,9 +823,10 @@ def _pick_maze_start_goal_yaw(
     use_full_random_yaw = (phase >= 6)
     want_face_away = (not use_full_random_yaw) and (rng.random() < cfg["face_away_prob"])
     cfg_detour_cap = cfg.get("max_detour_ratio")
+    path_cap = MAX_PATH_M.get(phase)
     sp_cache = (
         {s_i: _graph_all_shortest_from(adj_idx, nodes_xy, s_i) for s_i in cand_nodes}
-        if cfg_detour_cap is not None
+        if cfg_detour_cap is not None or path_cap is not None
         else None
     )
 
@@ -831,6 +837,7 @@ def _pick_maze_start_goal_yaw(
         max_fwd_rad: float,
         min_away_rad: float,
         detour_cap: float = None,
+        p_cap: float = None,
     ):
         out = []
         for s_i in cand_nodes:
@@ -839,7 +846,7 @@ def _pick_maze_start_goal_yaw(
                 continue
             sx, sy = nodes_xy[s_i]
             exit_angs = [math.atan2(nodes_xy[nb][1] - sy, nodes_xy[nb][0] - sx) for nb in nbrs]
-            sp_s = sp_cache[s_i] if (detour_cap is not None and sp_cache is not None) else None
+            sp_s = sp_cache[s_i] if ((detour_cap is not None or p_cap is not None) and sp_cache is not None) else None
             for g_i in cand_nodes:
                 if g_i == s_i:
                     continue
@@ -849,7 +856,9 @@ def _pick_maze_start_goal_yaw(
                     continue
                 if sp_s is not None:
                     gp = sp_s.get(g_i, float("inf"))
-                    if gp > detour_cap * d:
+                    if detour_cap is not None and gp > detour_cap * d:
+                        continue
+                    if p_cap is not None and gp > p_cap:
                         continue
                 goal_dir = math.atan2(gy - sy, gx - sx)
                 if angle_mode == "random":
@@ -885,11 +894,12 @@ def _pick_maze_start_goal_yaw(
         ]
 
     detour_passes = [cfg_detour_cap, None] if cfg_detour_cap is not None else [None]
-    for d_cap in detour_passes:
-        for d_lo, d_hi, fwd_r, away_r in tiers:
-            pairs = _collect_pairs(d_lo, d_hi, angle_mode, fwd_r, away_r, detour_cap=d_cap)
-            if pairs:
-                return rng.choice(pairs)
+    for p_cap in ([path_cap, None] if path_cap is not None else [None]):     # the path cap gives way last
+        for d_cap in detour_passes:
+            for d_lo, d_hi, fwd_r, away_r in tiers:
+                pairs = _collect_pairs(d_lo, d_hi, angle_mode, fwd_r, away_r, detour_cap=d_cap, p_cap=p_cap)
+                if pairs:
+                    return rng.choice(pairs)
 
     # Ultimate safe fallback
     s_i = rng.choice(cand_nodes)

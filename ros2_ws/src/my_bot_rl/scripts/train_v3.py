@@ -149,8 +149,14 @@ def main():
                  else _sr(H["phase_results"], 100))
         freq = v3.teacher_freq(s, sr100, bool(args.stage3_teacher)) if H["bc_done"] else 0.0
         pub["teacher_freq"] = freq
+        if "p5_part" not in H:                                  # first start with the split: part 1 from scratch
+            H["p5_part"] = 1
+            if int(H["phase"]) == 5:
+                H["phase_results"] = []
+        cap = None if s == 4 else v3.p5_path_cap(H["phase"], H["p5_part"])
+        v3.apply_path_cap({"p5_max_path": cap})                 # w0 runs in this process
         v3.write_state({
-            "phase": int(H["phase"]), "stage4": s == 4,
+            "phase": int(H["phase"]), "stage4": s == 4, "p5_max_path": cap,
             "teacher_mode": "warmup" if not H["bc_done"] else (f"stage{s}" if s == 4 or freq > 0 else "off"),
             "teacher_freq": freq,
             "time": time.strftime("%H:%M:%S"),
@@ -305,7 +311,16 @@ def main():
                         ok = len(pr) >= 25 and _sr(pr, 25) >= 0.80 and roll50 <= 0.02
                     else:
                         ok = len(pr) >= 100 and _sr(pr, 100) >= 0.50
-                    if ok:
+                    if ok and int(H["phase"]) == 5 and H.get("p5_part", 1) == 1:
+                        with lock_cuda:                             # short paths passed: now all lengths
+                            agent.save(os.path.join(CKPT_DIR_V3, "phase5a_passed.pt"))
+                        H["promotions"].append({"from": "5a", "w0_ep": H["w0_eps"], "it": agent.total_it,
+                                                "time_s": round(time.time() - t_start, 1)})
+                        H["p5_part"] = 2
+                        promoted = "P5a (paths <= 12 m) passed -> P5b (all lengths)"
+                        H["phase_results"] = []
+                        publish_state()
+                    elif ok:
                         old = int(H["phase"])
                         with lock_cuda:
                             agent.save(os.path.join(CKPT_DIR_V3, f"phase{old}_passed.pt"))

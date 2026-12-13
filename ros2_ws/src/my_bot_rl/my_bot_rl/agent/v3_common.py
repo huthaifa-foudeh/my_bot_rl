@@ -50,8 +50,25 @@ ASSIST_GAP = 20            # student steps between two takeovers
 ASSIST_MAX = 4             # takeovers per episode
 # DAgger: on the student's own steps of an assisted (worker) episode the teacher still computes its plan, stored as
 # the label with this weight in ep["assist"] (takeover rows weigh 1). The student then learns what the teacher would
-# do in the states the student itself reaches, not only in the stuck ones. 0 turns it off.
-DAGGER_W = float(os.environ.get("MY_BOT_RL_V3_DAGGER_W", "0.25"))
+# do in the states the student itself reaches, not only in the stuck ones. 0 turns it off: off by default since six
+# hours at 0.25 gave no gain (EXPERIMENTS_V3, 2026-12-13).
+DAGGER_W = float(os.environ.get("MY_BOT_RL_V3_DAGGER_W", "0"))
+P5_SHORT_PATH_M = 12.0    # phase 5 part 1: start-goal paths up to this; part 2 (after its own 50 % gate): all lengths
+
+
+def p5_path_cap(phase: int, part: int):
+    return P5_SHORT_PATH_M if (int(phase) == 5 and int(part) == 1) else None
+
+
+def apply_path_cap(st: dict):
+    """Set this process's maze path cap from the published state (perlin.MAX_PATH_M)."""
+    from my_bot_rl.terrain import perlin
+    perlin.MAX_PATH_M.clear()
+    cap = st.get("p5_max_path")
+    if cap:
+        perlin.MAX_PATH_M[5] = float(cap)
+
+
 BC_GATE = 0.07
 STAGE4_PHASES = (5, 6, 7, 8)
 WORKER_NOISE = (0.14, 0.20, 0.26, 0.32)

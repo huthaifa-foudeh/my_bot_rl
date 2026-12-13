@@ -737,6 +737,27 @@ Episodes that start facing away from the path, in two replays: the fourth attemp
 - **Conclusion.** Pulling the actor towards the teacher on every step did not help. The run stopped by itself at
   16:01, as planned.
 
+**Change at 17:08 on 2026-12-13: phase 5 in two parts, and the DAgger run rolled back.**
+
+- **Why.** w0 wins two thirds of paths under 8 m, but only 10–20 % of those over 14 m. Phase 5 mixes paths from 2 to
+  20 m at once.
+- **Part 1, "P5a".** Start-goal graph paths of at most 12 m (`perlin.MAX_PATH_M`). Every other setting of phase 5
+  stays: narrower corridors, more dead ends, and half of the starts facing away.
+- **Part 2, "P5b".** Once w0's SR100 reaches 50 % on part 1, phase 5 continues with all lengths. The usual 50 % gate
+  then leads to phase 6.
+- **Plumbing.**
+  - The learner publishes the cap as `p5_max_path` in the shared state.
+  - Each worker sets it in its own process, and w0 sets it in the learner's process.
+  - If a maze has no pair within the cap, the cap gives way last.
+- **Rollback.** Training restarted from the 09:54 state, the last one before DAgger. `DAGGER_W` now defaults to 0.
+  - The DAgger run's final state is kept in `~/my_bot_rl_backups/v3_dagger_end_2026-12-13/`.
+  - Phase 5's SR100 window restarted empty for part 1.
+- **Tests.** The new `test/test_path_cap_v3.py` checks the cap on a line graph, and all 55 tests pass.
+- **First episodes.** The 15 first episodes after the restart had paths from 2.2 to 11.7 m.
+- **Schedule.** The run stops by itself after 6 hours (23:08).
+
+*In progress: whether w0 passes P5a, and how it then does on all lengths.*
+
 ## 6. Reproducing
 
 ```bash

@@ -57,6 +57,7 @@ def main():
                         last_mtime = mtime
                 except Exception as exc:                  # a file being replaced: keep the current weights
                     log.warn(f"actor reload failed ({exc})")
+            v3.apply_path_cap(st)
             stage4 = bool(st.get("stage4", False))
             phase = v3.next_balanced_phase(wid, rng) if stage4 else int(st.get("phase", 1))
             mode = v3.worker_mode(st, phase, have_actor=last_mtime > 0.0, u=rng.random())
