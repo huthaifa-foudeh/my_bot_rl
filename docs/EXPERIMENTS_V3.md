@@ -777,7 +777,14 @@ In P5b, 177 of 258 w0 episodes (69 %) ended in a novelty cut (median at step 144
 - Test `test_novelty_patience_v3.py`; 57 tests pass.
 - Resumed from the end of P5b (w0_eps 2669) at 08:49, with a 6 h stop.
 
-*In progress: whether long paths (≥ 14 m) improve and w0 reaches 50 % on P5b.*
+**Result (08:50–15:05):** it helped. Final w0 SR100 46 % (gate 50 %), Q −1.77, 0 tracebacks.
+
+| P5b | w0 | 0–8 m | 8–11 m | 11–14 m | 14–18 m | 18+ m | workers |
+|---|---|---|---|---|---|---|---|
+| patience 90 (12-13) | 30.6 % (258) | 72 % | 36 % | 26 % | 8 % | 13 % | 55.8 % |
+| scaled patience | 39.6 % (308) | 70 % | 49 % | 35 % | 22 % | 15 % | 58.6 % |
+
+Novelty cuts fell from 69 % to 57 % of w0 episodes; 2 episodes reached `max_steps`.
 
 ## 6. Reproducing
 
