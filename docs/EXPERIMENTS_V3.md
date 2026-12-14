@@ -768,6 +768,17 @@ Episodes that start facing away from the path, in two replays: the fourth attemp
 
 Short paths are solid; the wall is paths over ~11 m (w0 8–26 %). Training on short paths first did not carry over to long ones. 0 tracebacks; stopped by the 6 h timer.
 
+### Novelty patience scaled with path length (2026-12-14)
+
+In P5b, 177 of 258 w0 episodes (69 %) ended in a novelty cut (median at step 144, p90 at 262) and none reached `max_steps` (360–600). So the time limit was never what stopped them; the novelty cut was. A long maze needs longer backtracking runs through cells already visited.
+
+- `nav_env_v3.novelty_patience(path_m)`: 90 up to 11 m, then +6 per metre, capped at 150 (14 m → 108, 18 m → 132, 20 m+ → 150). Set on every reset.
+- `max_steps` unchanged.
+- Test `test_novelty_patience_v3.py`; 57 tests pass.
+- Resumed from the end of P5b (w0_eps 2669) at 08:49, with a 6 h stop.
+
+*In progress: whether long paths (≥ 14 m) improve and w0 reaches 50 % on P5b.*
+
 ## 6. Reproducing
 
 ```bash

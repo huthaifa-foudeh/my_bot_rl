@@ -53,6 +53,23 @@ STEREO_CKPT = os.environ.get("MY_BOT_RL_STEREO_CKPT", os.path.join(CKPT_DIR_V3, 
 GEO_SHAPING = 0.35
 NOVELTY_CELL_M = 1.0
 NOVELTY_PATIENCE = 90
+# Long paths get more patience. In P5b (2026-12-13) 69 % of w0 episodes ended in a novelty cut and none hit max_steps,
+# while w0 reached the goal on 8-13 % of paths over 14 m: a long maze needs longer backtracking runs through visited
+# cells. Patience grows 6 steps per metre past 11 m, up to 150 (20 m and more).
+NOVELTY_LONG_FROM_M = 11.0
+NOVELTY_PER_M = 6.0
+NOVELTY_PATIENCE_MAX = 150
+
+
+def novelty_patience(path_m) -> int:
+    try:
+        p = float(path_m)
+    except (TypeError, ValueError):
+        return NOVELTY_PATIENCE
+    if not math.isfinite(p) or p <= NOVELTY_LONG_FROM_M:
+        return NOVELTY_PATIENCE
+    return int(min(NOVELTY_PATIENCE_MAX, round(NOVELTY_PATIENCE + NOVELTY_PER_M * (p - NOVELTY_LONG_FROM_M))))
+
 NOVELTY_MIN_VISITS = 3
 NOVELTY_GEO_GAIN_M = 0.5
 VISIT_PROBE_M = 1.0                                       # neighbour probes: one novelty cell away
@@ -247,6 +264,7 @@ class GazeboStereoNavEnvV3(GazeboPerlinNavEnv):
         self.current_geo_dir = self._geo_dir_body()
         self._prev_cos_geo = float(self.current_geo_dir[0])
         self._novelty.reset(self.robot_x, self.robot_y, self.prev_geo_dist)
+        self._novelty.patience = novelty_patience(getattr(self, "current_graph_path_m", None))
         self.current_visit_feat = visit_features(self._novelty, self.robot_x, self.robot_y, self.robot_yaw)
         return obs
 
