@@ -756,7 +756,17 @@ Episodes that start facing away from the path, in two replays: the fourth attemp
 - **First episodes.** The 15 first episodes after the restart had paths from 2.2 to 11.7 m.
 - **Schedule.** The run stops by itself after 6 hours (23:08).
 
-*In progress: whether w0 passes P5a, and how it then does on all lengths.*
+### Result of the split (17:09–23:18, 2026-12-13)
+
+- **P5a passed fast:** about 63 % on its first 100 w0 episodes; promoted at 18:37 (`phase5a_passed.pt`).
+- **P5b (all lengths, 18:38–23:08) stalled again:** final SR100 34 %.
+
+| P5b vs before (09:54) | w0 | 0–8 m | 8–11 m | 11–14 m | 14–18 m | 18+ m | workers |
+|---|---|---|---|---|---|---|---|
+| before | 35.2 % (546) | 67 % | 49 % | 29 % | 20 % | 10 % | 56.0 % |
+| P5b | 30.6 % (258) | 72 % | 36 % | 26 % | 8 % | 13 % | 55.8 % |
+
+Short paths are solid; the wall is paths over ~11 m (w0 8–26 %). Training on short paths first did not carry over to long ones. 0 tracebacks; stopped by the 6 h timer.
 
 ## 6. Reproducing
 
