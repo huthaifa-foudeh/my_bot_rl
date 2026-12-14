@@ -786,6 +786,10 @@ In P5b, 177 of 258 w0 episodes (69 %) ended in a novelty cut (median at step 144
 
 Novelty cuts fell from 69 % to 57 % of w0 episodes; 2 episodes reached `max_steps`.
 
+**Phase 5 passed (2026-12-14 15:44)**, 12 minutes into the next 6 h run with no code change (`phase5_passed.pt`). Phase 6 then ran to 21:51: about 265 w0 episodes, final SR100 29 %, SR25 24 %, Q −3.06, 0 tracebacks.
+
+*In progress: phase 6.*
+
 ## 6. Reproducing
 
 ```bash
