@@ -55,10 +55,11 @@ NOVELTY_CELL_M = 1.0
 NOVELTY_PATIENCE = 90
 # Long paths get more patience. In P5b (2026-12-13) 69 % of w0 episodes ended in a novelty cut and none hit max_steps,
 # while w0 reached the goal on 8-13 % of paths over 14 m: a long maze needs longer backtracking runs through visited
-# cells. Patience grows 6 steps per metre past 11 m, up to 150 (20 m and more).
+# cells. Patience grows 6 steps per metre past 11 m. The cap was 150 (20 m); in phase 6 a third of the paths are over
+# 18 m and w0 plateaued at 23 % with 72 % novelty cuts, so since 2026-12-15 the cap is 240 (36 m and more).
 NOVELTY_LONG_FROM_M = 11.0
 NOVELTY_PER_M = 6.0
-NOVELTY_PATIENCE_MAX = 150
+NOVELTY_PATIENCE_MAX = 240
 
 
 def novelty_patience(path_m) -> int:

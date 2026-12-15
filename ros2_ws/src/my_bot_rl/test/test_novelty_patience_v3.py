@@ -8,7 +8,9 @@ def test_patience_scales_with_path_length():
     assert novelty_patience(11.0) == NOVELTY_PATIENCE
     assert novelty_patience(14.0) == 108
     assert novelty_patience(18.0) == 132
-    assert novelty_patience(40.0) == NOVELTY_PATIENCE_MAX
+    assert novelty_patience(20.0) == 144
+    assert novelty_patience(26.0) == 180
+    assert novelty_patience(60.0) == NOVELTY_PATIENCE_MAX
     vals = [novelty_patience(m) for m in range(0, 30)]
     assert vals == sorted(vals)
 

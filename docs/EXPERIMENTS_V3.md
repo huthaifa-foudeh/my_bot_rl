@@ -799,6 +799,12 @@ Novelty cuts fell from 69 % to 57 % of w0 episodes; 2 episodes reached `max_step
 - w0 end reasons: novelty cut 419 (72 %), goal 136, rollover 17, `max_steps` 9.
 - Paths of 18 m and more are 32 % of P6 episodes, and they already run at the 150-step patience cap.
 
+### Patience cap raised to 240 (2026-12-15)
+
+`NOVELTY_PATIENCE_MAX` 150 → 240, same slope (+6 per metre past 11 m): 20 m → 144, 26 m → 180, 36 m and more → 240. 57 tests pass. Resumed phase 6 from w0_eps 3834 at 17:19 with a 12 h stop.
+
+*In progress: whether the long P6 paths improve.*
+
 ## 6. Reproducing
 
 ```bash
