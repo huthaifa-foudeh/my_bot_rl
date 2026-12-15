@@ -788,7 +788,16 @@ Novelty cuts fell from 69 % to 57 % of w0 episodes; 2 episodes reached `max_step
 
 **Phase 5 passed (2026-12-14 15:44)**, 12 minutes into the next 6 h run with no code change (`phase5_passed.pt`). Phase 6 then ran to 21:51: about 265 w0 episodes, final SR100 29 %, SR25 24 %, Q −3.06, 0 tracebacks.
 
-*In progress: phase 6.*
+**Phase 6 overnight (22:46 → 11:28, 2026-12-15): plateau, slightly worse.**
+
+| P6 | w0 | 0–8 m | 8–11 m | 11–14 m | 14–18 m | 18+ m | workers |
+|---|---|---|---|---|---|---|---|
+| 12-14 15:45–22:00 | 28.1 % (263) | 60 % | 40 % | 21 % | 20 % | 12 % | 48.0 % |
+| overnight | 23.4 % (581) | 59 % | 27 % | 12 % | 14 % | 7 % | 47.0 % |
+
+- w0 SR100 every 100 episodes: 26, 35, 18, 26, 25, 26, 20, 29 %; final 26 %, Q −4.79 (from −3.06).
+- w0 end reasons: novelty cut 419 (72 %), goal 136, rollover 17, `max_steps` 9.
+- Paths of 18 m and more are 32 % of P6 episodes, and they already run at the 150-step patience cap.
 
 ## 6. Reproducing
 
