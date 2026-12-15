@@ -803,7 +803,25 @@ Novelty cuts fell from 69 % to 57 % of w0 episodes; 2 episodes reached `max_step
 
 `NOVELTY_PATIENCE_MAX` 150 → 240, same slope (+6 per metre past 11 m): 20 m → 144, 26 m → 180, 36 m and more → 240. 57 tests pass. Resumed phase 6 from w0_eps 3834 at 17:19 with a 12 h stop.
 
-*In progress: whether the long P6 paths improve.*
+**Result: no gain; stopped at 22:35 (w0_eps ~4064).** w0 20.9 % (230) vs 23.4 % with cap 150; SR100 19 %; Q −5.77 and still falling. Novelty cuts stayed at 74 %: more patience only meant longer circling.
+
+### Phase 5 vs phase 6 diagnosis (2026-12-15)
+
+P6 changes four things at once: `p_punch` 0.35 → 0.24, `half_w` 0.50 → 0.48, `random_dist_prob` 0.5 → 1.0, `face_away_prob` 0.5 → 1.0.
+
+| w0 student | P5 (12-14 08:50–15:44) | P6 (12-14 15:45 → 12-15 22:40) |
+|---|---|---|
+| success | 40 % (319) | 24 % (1,075) |
+| mean path / straight line | 12.8 / 7.4 m (1.76) | 15.3 / 7.5 m (2.17) |
+| path/d < 1.3 | 59 % | 47 % |
+| path/d 1.3–2 | 34 % | 20 % |
+| path/d 2–3 | 19 % | 10 % |
+| path/d ≥ 3 | 21 % | 16 % |
+| dead ends 0–2 / 3–4 / 5–6 | 38 / 44 / 25 % | 25 / 24 / 22 % |
+
+- The number of dead ends does not explain it. The detour ratio does: P6 has more paths that lead away from the goal, and w0 is worse at every ratio.
+- Replay (turnaround): starts facing away succeed 30 % in P6 vs 42 % in P5; the student faces the path by step 30 in only 28 % of them (P5 37 %). Reverse share rose 0.23 → 0.28.
+- Q fell from −1.77 (end of P5) to −5.77 while w0 went 28 → 23 → 21 %: P6 training is eroding the P5 policy.
 
 ## 6. Reproducing
 
