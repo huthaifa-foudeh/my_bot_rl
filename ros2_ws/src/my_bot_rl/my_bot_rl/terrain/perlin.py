@@ -792,6 +792,9 @@ def _graph_all_shortest_from(adj_idx: list, nodes_xy: list, s_i: int) -> dict:
 # Optional cap on the start-goal graph path (m) per phase, set at run time by the v3 curriculum (phase 5 first trains
 # on paths up to 12 m, then on all lengths). Empty = no cap.
 MAX_PATH_M: dict = {}
+# Optional start rules borrowed from another phase: {6: 5} keeps the phase-6 maze but picks start, goal and yaw as in
+# phase 5 (half random distance, half facing away). Set at run time by the v3 curriculum (P6a). Empty = own rules.
+START_RULES_FROM: dict = {}
 
 
 def _graph_shortest_path_len(adj_idx: list, nodes_xy: list, s_i: int, g_i: int) -> float:
@@ -819,9 +822,11 @@ def _pick_maze_start_goal_yaw(
     if len(cand_nodes) < 2:
         cand_nodes = list(range(len(nodes_xy)))
 
-    use_random_dist = (rng.random() < cfg["random_dist_prob"])
-    use_full_random_yaw = (phase >= 6)
-    want_face_away = (not use_full_random_yaw) and (rng.random() < cfg["face_away_prob"])
+    rule_phase = int(START_RULES_FROM.get(phase, phase))
+    rules = PHASE_MAZE_CFG[rule_phase]
+    use_random_dist = (rng.random() < rules["random_dist_prob"])
+    use_full_random_yaw = (rule_phase >= 6)
+    want_face_away = (not use_full_random_yaw) and (rng.random() < rules["face_away_prob"])
     cfg_detour_cap = cfg.get("max_detour_ratio")
     path_cap = MAX_PATH_M.get(phase)
     sp_cache = (

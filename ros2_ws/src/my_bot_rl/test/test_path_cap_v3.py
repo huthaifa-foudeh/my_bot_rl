@@ -31,3 +31,26 @@ def test_phase5_path_cap_follows_the_state():
         assert v3.p5_path_cap(6, 1) is None
     finally:
         perlin.MAX_PATH_M.clear()
+
+
+def _fixed_dist_share(phase, n_draws=400):
+    nodes, adj = _line_graph()
+    rng = random.Random(1)
+    d = []
+    for _ in range(n_draws):
+        s, g, _ = perlin._pick_maze_start_goal_yaw(nodes, adj, phase, rng)
+        d.append(abs(nodes[s][0] - nodes[g][0]))
+    return sum(7.0 <= x <= 8.8 for x in d) / len(d)
+
+
+def test_phase6a_uses_phase5_start_rules():
+    try:
+        assert v3.p6_start_rules(6, 1) == 5 and v3.p6_start_rules(6, 2) is None and v3.p6_start_rules(5, 1) is None
+        v3.apply_path_cap({"p6_start_rules": v3.p6_start_rules(6, 1)})
+        assert perlin.START_RULES_FROM == {6: 5}
+        assert _fixed_dist_share(6) > 0.35                 # half the starts at the fixed 7-8.8 m distance
+        v3.apply_path_cap({"p6_start_rules": v3.p6_start_rules(6, 2)})
+        assert perlin.START_RULES_FROM == {}
+        assert _fixed_dist_share(6) < 0.25                 # phase-6 starts: all random distances
+    finally:
+        perlin.START_RULES_FROM.clear()

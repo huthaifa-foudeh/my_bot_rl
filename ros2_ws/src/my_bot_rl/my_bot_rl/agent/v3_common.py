@@ -60,13 +60,23 @@ def p5_path_cap(phase: int, part: int):
     return P5_SHORT_PATH_M if (int(phase) == 5 and int(part) == 1) else None
 
 
+def p6_start_rules(phase: int, part: int):
+    """P6a (part 1): the phase-6 maze with phase-5 start rules. In phase 6, w0 fell from 40 % to 24 % and its Q from
+    -1.8 to -5.8: all four phase-6 changes came at once, and the random starts with long detours were the hardest."""
+    return 5 if (int(phase) == 6 and int(part) == 1) else None
+
+
 def apply_path_cap(st: dict):
-    """Set this process's maze path cap from the published state (perlin.MAX_PATH_M)."""
+    """Set this process's maze overrides from the published state (perlin.MAX_PATH_M, perlin.START_RULES_FROM)."""
     from my_bot_rl.terrain import perlin
     perlin.MAX_PATH_M.clear()
     cap = st.get("p5_max_path")
     if cap:
         perlin.MAX_PATH_M[5] = float(cap)
+    perlin.START_RULES_FROM.clear()
+    rules = st.get("p6_start_rules")
+    if rules:
+        perlin.START_RULES_FROM[6] = int(rules)
 
 
 BC_GATE = 0.07

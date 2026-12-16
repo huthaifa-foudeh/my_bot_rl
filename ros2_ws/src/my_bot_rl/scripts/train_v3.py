@@ -153,10 +153,15 @@ def main():
             H["p5_part"] = 1
             if int(H["phase"]) == 5:
                 H["phase_results"] = []
+        if "p6_part" not in H:                                  # first start with the P6 split: part 1 from scratch
+            H["p6_part"] = 1
+            if int(H["phase"]) == 6:
+                H["phase_results"] = []
         cap = None if s == 4 else v3.p5_path_cap(H["phase"], H["p5_part"])
-        v3.apply_path_cap({"p5_max_path": cap})                 # w0 runs in this process
+        rules = None if s == 4 else v3.p6_start_rules(H["phase"], H["p6_part"])
+        v3.apply_path_cap({"p5_max_path": cap, "p6_start_rules": rules})   # w0 runs in this process
         v3.write_state({
-            "phase": int(H["phase"]), "stage4": s == 4, "p5_max_path": cap,
+            "phase": int(H["phase"]), "stage4": s == 4, "p5_max_path": cap, "p6_start_rules": rules,
             "teacher_mode": "warmup" if not H["bc_done"] else (f"stage{s}" if s == 4 or freq > 0 else "off"),
             "teacher_freq": freq,
             "time": time.strftime("%H:%M:%S"),
@@ -318,6 +323,15 @@ def main():
                                                 "time_s": round(time.time() - t_start, 1)})
                         H["p5_part"] = 2
                         promoted = "P5a (paths <= 12 m) passed -> P5b (all lengths)"
+                        H["phase_results"] = []
+                        publish_state()
+                    elif ok and int(H["phase"]) == 6 and H.get("p6_part", 1) == 1:
+                        with lock_cuda:                             # P6 maze passed with P5 starts: now P6 starts
+                            agent.save(os.path.join(CKPT_DIR_V3, "phase6a_passed.pt"))
+                        H["promotions"].append({"from": "6a", "w0_ep": H["w0_eps"], "it": agent.total_it,
+                                                "time_s": round(time.time() - t_start, 1)})
+                        H["p6_part"] = 2
+                        promoted = "P6a (phase-5 starts) passed -> P6b (phase-6 starts)"
                         H["phase_results"] = []
                         publish_state()
                     elif ok:

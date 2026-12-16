@@ -823,6 +823,15 @@ P6 changes four things at once: `p_punch` 0.35 → 0.24, `half_w` 0.50 → 0.48,
 - Replay (turnaround): starts facing away succeed 30 % in P6 vs 42 % in P5; the student faces the path by step 30 in only 28 % of them (P5 37 %). Reverse share rose 0.23 → 0.28.
 - Q fell from −1.77 (end of P5) to −5.77 while w0 went 28 → 23 → 21 %: P6 training is eroding the P5 policy.
 
+### Rollback to `phase5_passed.pt` and the phase-6 split (2026-12-16)
+
+- Agent rolled back to `phase5_passed.pt` (it 1,498,966). The P6 end state is kept in `~/my_bot_rl_backups/v3_p6_end_2026-12-15/`. The replay is kept: its P6 episodes are off-policy data.
+- **P6a**: the phase-6 maze with phase-5 start rules (half fixed 7–8.8 m, half random distance; half facing away), via `perlin.START_RULES_FROM = {6: 5}` and `p6_start_rules` in the published state. **P6b**: phase-6 starts, after its own 50 % gate (`phase6a_passed.pt`, promotion `"6a"`, `p6_part` in H).
+- Novelty patience stays at the 240 cap. Test `test_phase6a_uses_phase5_start_rules`; 58 tests pass.
+- Resumed at 13:34 with a 12 h stop.
+
+*In progress: P6a, then P6b.*
+
 ## 6. Reproducing
 
 ```bash
