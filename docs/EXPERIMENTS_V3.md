@@ -830,7 +830,46 @@ P6 changes four things at once: `p_punch` 0.35 → 0.24, `half_w` 0.50 → 0.48,
 - Novelty patience stays at the 240 cap. Test `test_phase6a_uses_phase5_start_rules`; 58 tests pass.
 - Resumed at 13:34 with a 12 h stop.
 
-*In progress: P6a, then P6b.*
+**P6a result (2 × 12 h, 12-16 13:34 → 12-17 21:09): plateau near 30 %.** w0 30.8 % (549) in the first run and 28.2 % (507) in the second; SR100 between 25 and 36 %; Q stable near −3.1 to −4.1 (no erosion, but no progress).
+
+### Project review: the robot gets stuck at corners, it does not get lost (2026-12-17)
+
+A fresh look at all the v3 data (replay of the P6a run, 273 P6 student episodes; worker logs since 12-16 13:34, 2,496 episodes).
+
+**1. The failures are stuck in place, not lost in the maze.** In the last 90 steps of the cut episodes, the straight-line distance to the goal moved by:
+
+| Range of the goal distance, last 90 steps | Cut episodes |
+|---|---|
+| < 0.7 m (stuck in one place) | 94.2 % |
+| 0.7–2 m (small loop) | 5.8 % |
+| ≥ 2 m (wandering) | 0.0 % |
+
+**2. The place is not a trap.** Median free width at the stuck spot 2.12 m (normal driving 2.17 m); width < 1 m in 2.9 %; front and rear both < 0.35 m in 0.1 %; tilt > 15° in 7.4 % (driving 3.1 %). The way out and the straight-line goal agree (cos > 0.5) in 68 % of the stuck steps; only 16 % of the stuck episodes are "goal behind a wall" traps.
+
+**3. It is nose to a wall at a corner and does not do a K-turn.** In stuck steps with the way out within 45° ahead, the beam ahead is < 0.5 m in 59 % (normal driving: 7 %), the ±22° cone at 0.33 m. The robot then rocks: 57 % forward, 33 % reverse, about 20 changes of direction in 90 steps, with half the steering lock (|steer| ≈ 0.30 rad of 0.62). A car-like robot needs a K-turn there (reverse with full lock one way, forward with full lock the other).
+
+**4. The navigation itself is good; each stuck event is what costs.** Worker episodes by number of A* takeovers:
+
+| Takeovers in the episode | 0 | 1 | 2 | 3 | 4+ |
+|---|---|---|---|---|---|
+| Episodes | 494 | 428 | 427 | 334 | 813 |
+| Goal | 91.7 % | 92.5 % | 49.6 % | 33.5 % | 12.2 % |
+
+Episodes the student drives without getting stuck succeed 92 %, and one rescue by the teacher keeps them at 92 %. w0 has no rescue, so for w0 one stuck event is usually the end.
+
+**5. The actor copies the teacher's K-turn, but never starts one.** BC loss on the assist rows is 0.0005: on the teacher's own states the actor matches it. But each takeover gives one row that says "start the K-turn here" and 29 rows that say "go on with it". The DAgger try (12-13) labelled every student row of the worker episodes at a quarter weight, mostly normal driving where the student was already fine, and gave no gain.
+
+**6. The reward makes the corner a resting point.** Progress along the geodesic pulls forward, the front proximity penalty (×2.5) pushes back: rocking is a local optimum. A K-turn first costs progress and pays later. 1-step TD at γ 0.98, with a replay that holds only 2.0 h of data (66,000 transitions at 32,500 steps per hour), rarely learns that.
+
+**7. Resources.** CPU is full (load 18.7 on 12 cores: four Gazebo at ~150 % each), so more workers would not help. RAM has 12 GB free: the replay (~2.2 KB per transition) can grow six-fold. Disk has 917 GB free.
+
+**Plan, by expected effect:**
+1. **Teach the start of the K-turn.** Label only the student's stuck rows (a few steps without novelty with the nose near a wall) with the A* teacher's action, at full assist weight. Unlike the DAgger try, normal driving keeps no label.
+2. **Replay 66,000 → 400,000 transitions** (~0.9 GB RAM): keeps the rescues and older courses (less forgetting, steadier Q).
+3. **n-step returns (n ≈ 5) in the critic**, so the value of a finished K-turn reaches the stuck state sooner.
+4. **If 1–3 do not lower w0's stuck events:** make the A* rescue part of the robot (a recovery behaviour, like the recovery behaviours of ROS 2 Nav2) for w0 and for deployment. The gate would then measure robot plus rescue, not the network alone.
+
+*Next: steps 1 and 2.*
 
 ## 6. Reproducing
 
