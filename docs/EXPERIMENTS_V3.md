@@ -869,7 +869,16 @@ Episodes the student drives without getting stuck succeed 92 %, and one rescue b
 3. **n-step returns (n ≈ 5) in the critic**, so the value of a finished K-turn reaches the stuck state sooner.
 4. **If 1–3 do not lower w0's stuck events:** make the A* rescue part of the robot (a recovery behaviour, like the recovery behaviours of ROS 2 Nav2) for w0 and for deployment. The gate would then measure robot plus rescue, not the network alone.
 
-*Next: steps 1 and 2.*
+**P6a run 2 ended at 21:50 (12-17):** w0 28.4 % (545), final SR100 28 %, Q −3.73.
+
+### Steps 1 and 2 applied: stuck labels and a 400k replay (2026-12-18)
+
+- **Stuck labels** (`v3_common.is_stuck_row`, `STUCK_W` 1.0, `MY_BOT_RL_V3_STUCK_W`): in the workers' own student steps, once the robot has gone 10 steps without novelty with a wall within 0.6 m in the ±30° front cone, the A* teacher's plan becomes the row's label at full assist weight (BC λ 2.0). The teacher's controller starts fresh at each stuck stretch, so its first label there is the start of a K-turn, and its legs (4 reverse, 5 forward) then run on. The rows the teacher drives are unchanged, and normal driving keeps no label. w0 stays a pure student. The worker log shows `stuck_labels=N`; the first episodes had 17–21.
+- **Replay 66,000 → 400,000 transitions** (`--replay-capacity`, `MY_BOT_RL_V3_REPLAY`). `replay_v3.load` now grows a smaller saved replay into a larger one, oldest first, with every episode intact. The 65,726 saved transitions were kept. Learner RSS 1.8 GB.
+- Tests: `test_stuck_labels_v3.py` (4) and `test_replay_grow_v3.py` (2); 65 tests pass.
+- The P6a end state is kept in `~/my_bot_rl_backups/v3_p6a_end_2026-12-17/`. Resumed at 20:28 with a 12 h stop; the automatic report (08:36) compares the worker takeover counts before and after.
+
+*In progress: do the stuck events per episode fall, and does w0 rise?*
 
 ## 6. Reproducing
 

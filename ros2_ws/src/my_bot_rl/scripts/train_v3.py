@@ -60,7 +60,9 @@ def main():
                     help="1 = the workers also run A* teacher episodes in stage 3, at the stage-4 share on the current "
                          "phase's SR100 (as v2's demos in phases 3-5); 0 = the spec (no teacher in stage 3). Tried in "
                          "phase 4 for 3 h with no clear effect (EXPERIMENTS_V3.md 5.2), so off by default")
-    ap.add_argument("--replay-capacity", type=int, default=66_000)
+    # 66,000 held only ~2 h of data (32,500 steps/h); 400,000 (~0.9 GB RAM) keeps ~12 h, the rescues included
+    # (EXPERIMENTS_V3, project review 2026-12-17). A smaller saved replay is grown into it (replay_v3.load).
+    ap.add_argument("--replay-capacity", type=int, default=int(os.environ.get("MY_BOT_RL_V3_REPLAY", "400000")))
     ap.add_argument("--lr-actor", type=float, default=float(os.environ.get("MY_BOT_RL_LR_ACTOR", "1e-4")))
     ap.add_argument("--lr-critic", type=float, default=float(os.environ.get("MY_BOT_RL_LR_CRITIC", "3e-4")))
     args, _ = ap.parse_known_args()

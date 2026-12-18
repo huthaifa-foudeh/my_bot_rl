@@ -70,7 +70,8 @@ def main():
                 f"[v3 w{wid} ep {ep_i}/{args.max_episodes} | P{phase} {mode:13s}] steps={summ['steps']:3d} "
                 f"reason={summ['reason']}{'/' + summ['cut'] if summ.get('cut') else ''} dist={summ['dist']:.2f}m "
                 f"wall={summ['wall_s']:.0f}s stereo={env.stereo_ms:.0f}ms"
-                + (f" assist={summ['assists']}x{summ['assist_steps']}" if summ.get("assists") else ""))
+                + (f" assist={summ['assists']}x{summ['assist_steps']}" if summ.get("assists") else "")
+                + (f" stuck_labels={summ['stuck_labels']}" if summ.get("stuck_labels") else ""))
     except KeyboardInterrupt:
         pass
     finally:

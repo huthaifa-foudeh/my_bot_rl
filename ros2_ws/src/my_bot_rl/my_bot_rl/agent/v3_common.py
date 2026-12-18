@@ -53,6 +53,27 @@ ASSIST_MAX = 4             # takeovers per episode
 # do in the states the student itself reaches, not only in the stuck ones. 0 turns it off: off by default since six
 # hours at 0.25 gave no gain (EXPERIMENTS_V3, 2026-12-13).
 DAGGER_W = float(os.environ.get("MY_BOT_RL_V3_DAGGER_W", "0"))
+# Stuck labels (2026-12-18). In P6a, 94 % of the cut episodes ended stuck in one place: nose to a wall at a corner,
+# rocking forward and back with half the steering lock instead of a K-turn. The teacher's takeovers show the K-turn,
+# and the actor copies those rows (BC 0.0005), but each takeover has only one row that says where to start it. So on
+# the workers' own student steps, once the robot has gone STUCK_FROM steps without novelty with a wall within
+# STUCK_FRONT_M ahead, the teacher's plan becomes that row's label at weight STUCK_W (takeover rows weigh 1). The
+# teacher's controller starts fresh at each stuck stretch, so its first label there starts a K-turn, and its K-turn
+# legs then run on. Normal driving keeps no label (the DAgger try labelled it all and gave no gain).
+STUCK_W = float(os.environ.get("MY_BOT_RL_V3_STUCK_W", "1.0"))
+STUCK_FROM = 10
+STUCK_FRONT_M = 0.60
+_RING_ANG = np.linspace(-np.pi, np.pi * (255.0 / 256.0), 256)
+_FRONT_RAYS = np.abs(_RING_ANG) <= 0.52                  # +-30 deg, the teacher's front_min cone
+
+
+def front_min(lidar_256) -> float:
+    r = np.asarray(lidar_256, dtype=np.float32)[_FRONT_RAYS]
+    return float(np.where(np.isfinite(r) & (r >= 0.05), r, 12.0).min())
+
+
+def is_stuck_row(since: int, lidar_256) -> bool:
+    return int(since) >= STUCK_FROM and front_min(lidar_256) < STUCK_FRONT_M
 P5_SHORT_PATH_M = 12.0    # phase 5 part 1: start-goal paths up to this; part 2 (after its own 50 % gate): all lengths
 
 
@@ -190,7 +211,9 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
     assist_on = bool(assist) and mode == "student" and astar_teacher is not None
     novelty = getattr(env, "_novelty", None)
     drive_left, last_end, n_assist, assisted_rows = 0, -10 ** 6, 0, []
+    n_drove, n_stuck, was_stuck = 0, 0, False
     for step in range(1, env.active_max_steps + 1):
+        stuck = False
         a_pol, _, _, h_out = policy.act(obs, visit=visit)
         if (assist_on and drive_left == 0 and n_assist < ASSIST_MAX and novelty is not None
                 and novelty.since >= ASSIST_AFTER and step - last_end > ASSIST_GAP):
@@ -209,7 +232,10 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
             a = np.clip(label[:6] + eps, -0.98, 0.98)
         else:
             label = zero
-            if assist_on and DAGGER_W > 0.0:
+            stuck = (assist_on and STUCK_W > 0.0 and novelty is not None and is_stuck_row(novelty.since, obs[1]))
+            if assist_on and (DAGGER_W > 0.0 or stuck):
+                if stuck and not was_stuck:
+                    astar_teacher.reset_controller()     # a fresh decision at the start of a stuck stretch
                 label = astar_teacher.compute_trajectory_20d(obs[1], obs[2], robot_x=env.robot_x, robot_y=env.robot_y,
                                                              robot_yaw=env.robot_yaw).astype(np.float32)
             elif assist_on:
@@ -221,7 +247,10 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
             drive_left -= 1
             if drive_left == 0:
                 last_end = step
-        assisted_rows.append(1.0 if assisted else (DAGGER_W if assist_on else 0.0))
+        was_stuck = stuck
+        n_drove += int(assisted)
+        n_stuck += int(stuck)
+        assisted_rows.append(1.0 if assisted else (STUCK_W if stuck else (DAGGER_W if assist_on else 0.0)))
         a = a.astype(np.float32)
         a[1::2] = np.clip(a[1::2], -0.62, 0.62)
         obs, r, done, info = env.step(a)
@@ -261,7 +290,7 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
     }
     summary = {
         "phase": int(phase), "mode": mode, "steps": int(step), "reason": info.get("reason", "?"),
-        "assists": int(n_assist), "assist_steps": int(sum(r >= 1.0 for r in assisted_rows)),
+        "assists": int(n_assist), "assist_steps": int(n_drove), "stuck_labels": int(n_stuck),
         "cut": info.get("cut"), "success": int(info.get("reason") == "goal_reached"),
         "rollover": int(info.get("reason") == "rollover"), "dist": round(float(info.get("goal_dist", 0.0)), 2),
         "return": round(ret, 3), "sim_s": round(0.3 * step, 1), "wall_s": round(time.time() - t0, 1),

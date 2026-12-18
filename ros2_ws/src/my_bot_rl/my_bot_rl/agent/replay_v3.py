@@ -236,25 +236,41 @@ class EpisodeReplayV3:
         return self.count_valid()
 
     def load(self, dir_path: str) -> int:
+        """Load a saved replay. A replay saved with a smaller capacity is grown into this one: its slots are laid out
+        oldest first from slot 0 (each episode stays contiguous, so slot i + 1 is still the next observation of slot
+        i), and new episodes then go after them. A larger or foreign layout starts empty rather than mixing."""
         meta_path = os.path.join(dir_path, "meta.json")
         if not os.path.exists(meta_path):
             return 0
         with open(meta_path, "r", encoding="utf-8") as mf:
             meta = json.load(mf)
-        if meta.get("format") != "replay_v3" or int(meta.get("capacity", -1)) != self.capacity:
-            return 0                                     # another layout: start empty rather than mix
+        old_cap = int(meta.get("capacity", -1))
+        if meta.get("format") != "replay_v3" or old_cap <= 0 or old_cap > self.capacity:
+            return 0
         for name in self._ALL:
             fp = os.path.join(dir_path, f"{name}.npy")
             if not os.path.exists(fp):
                 return 0
-        for name in self._ALL:
-            getattr(self, name)[:] = np.load(os.path.join(dir_path, f"{name}.npy"))
+        size, ptr = int(meta["size"]), int(meta["ptr"]) % old_cap
+        if old_cap == self.capacity:
+            order = slice(None)
+        elif size >= old_cap:                            # a full ring: its oldest slot is at ptr
+            order = (ptr + np.arange(old_cap)) % old_cap
+        else:                                            # never wrapped: slots 0 .. size-1 in order
+            order = np.arange(size)
+        n = old_cap if isinstance(order, slice) else len(order)
         saved = set(meta.get("fields", ()))
-        for name in self._OPTIONAL:
-            # only if this save wrote it: code without the field may have saved over the directory since
+        for name in self._ALL + self._OPTIONAL:
+            # an optional field only if this save wrote it: code without it may have saved over the directory since
             fp = os.path.join(dir_path, f"{name}.npy")
-            getattr(self, name)[:] = np.load(fp) if name in saved and os.path.exists(fp) else 0
-        self.size = int(meta["size"])
-        self.ptr = int(meta["ptr"]) % self.capacity
+            if name in self._ALL or (name in saved and os.path.exists(fp)):
+                getattr(self, name)[:n] = np.load(fp)[order]
+            else:
+                getattr(self, name)[:n] = 0
+        if old_cap == self.capacity:
+            self.size, self.ptr = size, ptr
+        else:
+            self.size = n
+            self.ptr = n % self.capacity
         self.next_ep_id = int(meta.get("next_ep_id", int(self.ep_id.max()) + 1))
         return self.count_valid()
