@@ -88,6 +88,7 @@ def test_is_stuck_row():
 def test_stuck_rows_get_the_teacher_label(monkeypatch):
     monkeypatch.setattr(v3, "DAGGER_W", 0.0)
     monkeypatch.setattr(v3, "STUCK_W", 1.0)
+    monkeypatch.setattr(v3, "STUCK_RULE", "astar")
     np.random.seed(0)
     n, teach = 200, _Teacher()
     ep, summ = v3.run_episode(_NoseToWallEnv(n), _ZeroPolicy(), phase=6, mode="student", astar_teacher=teach,
@@ -108,6 +109,53 @@ def test_stuck_rows_get_the_teacher_label(monkeypatch):
     after = sum(1 for s in starts if s + v3.ASSIST_STEPS < n)
     assert teach.resets == 1 + len(starts) + after
     assert teach.planned == drove.sum() + stuck.sum() and teach.observed == early.sum()
+
+
+def _ring(front=3.0, left=3.0, right=3.0, rear=3.0):
+    ang = np.linspace(-np.pi, np.pi * 255 / 256, 256)
+    r = np.full(256, 3.0, np.float32)
+    r[(ang > 0.2) & (ang < 2.0)] = left
+    r[(ang < -0.2) & (ang > -2.0)] = right
+    r[np.abs(ang) >= 2.5] = rear
+    r[np.abs(ang) <= 0.52] = front
+    return r
+
+
+def test_kturn_rule_is_a_function_of_what_the_robot_sees():
+    lock = v3.KT_LOCK
+    first = lambda lab: (round(float(lab[0]), 2), round(float(lab[1]), 2))
+    # nose to the wall, left more open: reverse with right lock (the nose swings left)
+    assert first(v3.kturn_label_20d(_ring(front=0.3, left=2.0, right=0.8), 0.3)) == (v3.KT_REV_MOTOR, -lock)
+    # the mirror case
+    assert first(v3.kturn_label_20d(_ring(front=0.3, left=0.8, right=2.0), 0.3)) == (v3.KT_REV_MOTOR, lock)
+    # already reversing and still short of the switch distance: keep reversing
+    assert first(v3.kturn_label_20d(_ring(front=0.5, left=2.0, right=0.8), -0.4))[0] == v3.KT_REV_MOTOR
+    # room ahead: forward with left lock (the other leg, same turn)
+    lab = v3.kturn_label_20d(_ring(front=0.58, left=2.0, right=0.8), -0.4)
+    assert first(lab) == (v3.KT_FWD_MOTOR, lock) and np.allclose(lab[1::2], lock)   # full lock over the plan
+    # going forward at 0.45 m: no reason to reverse yet
+    assert first(v3.kturn_label_20d(_ring(front=0.45, left=2.0, right=0.8), 0.3))[0] == v3.KT_FWD_MOTOR
+    # no room behind: forward even with the nose at the wall
+    assert first(v3.kturn_label_20d(_ring(front=0.3, rear=0.2), 0.3))[0] == v3.KT_FWD_MOTOR
+    # same state, same label
+    s = _ring(front=0.47, left=1.4, right=1.1)
+    assert np.array_equal(v3.kturn_label_20d(s, 0.2), v3.kturn_label_20d(s.copy(), 0.2))
+
+
+def test_stuck_rows_get_the_kturn_rule_and_the_map_still_grows(monkeypatch):
+    monkeypatch.setattr(v3, "DAGGER_W", 0.0)
+    monkeypatch.setattr(v3, "STUCK_W", 1.0)
+    monkeypatch.setattr(v3, "STUCK_RULE", "kturn")
+    n, teach = 200, _Teacher()
+    ep, summ = v3.run_episode(_NoseToWallEnv(n, front=0.3), _ZeroPolicy(), phase=6, mode="student",
+                              astar_teacher=teach, assist=True)
+    drove = ep["assist"] >= 1.0
+    drove &= np.isclose(ep["teacher_u"][:, 0], 0.5)                    # the fake teacher's rows
+    stuck = (ep["assist"] >= 1.0) & ~drove
+    assert summ["stuck_labels"] == stuck.sum() > 0
+    assert np.allclose(ep["teacher_u"][stuck, 0], v3.KT_REV_MOTOR)     # nose at 0.3 m, proprio motor 0: reverse
+    assert teach.planned == drove.sum()                                 # A* plans only where it drives
+    assert teach.observed == n - drove.sum()                            # every other row feeds its map
 
 
 @pytest.mark.parametrize("front,w", [(1.0, 1.0), (0.4, 0.0)])

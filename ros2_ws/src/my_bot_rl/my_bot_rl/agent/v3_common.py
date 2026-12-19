@@ -74,6 +74,40 @@ def front_min(lidar_256) -> float:
 
 def is_stuck_row(since: int, lidar_256) -> bool:
     return int(since) >= STUCK_FROM and front_min(lidar_256) < STUCK_FRONT_M
+
+
+# K-turn rule for the stuck labels (2026-12-19). The A* teacher's labels on stuck rows did not take: with the wall
+# 0.34-0.60 m ahead (84 % of the stuck rows) it said reverse in 40 % and forward in 60 % of states that look alike to
+# the robot, because it decides from its own map, path and K-turn leg; MSE imitation learned their mean, a motor near
+# zero, the rocking itself. This rule reads only what the actor sees (the LiDAR ring and its own last motor, proprio
+# [0]), so one state always gets one label:
+#   * nose to the wall (< KT_REV_M), or already reversing and still < KT_SWITCH_M: reverse at full lock;
+#   * otherwise (or no room behind): forward at full lock the other way.
+# Both legs turn the nose towards the more open side (mean range over 11-115 deg on each side), as a K-turn does.
+# MY_BOT_RL_V3_STUCK_RULE=astar goes back to the A* teacher's labels.
+STUCK_RULE = os.environ.get("MY_BOT_RL_V3_STUCK_RULE", "kturn").strip()
+KT_REV_M, KT_SWITCH_M, KT_REAR_M = 0.40, 0.55, 0.34
+KT_REV_MOTOR, KT_FWD_MOTOR, KT_LOCK = -0.55, 0.40, 0.62
+_LEFT_RAYS = (_RING_ANG > 0.2) & (_RING_ANG < 2.0)
+_RIGHT_RAYS = (_RING_ANG < -0.2) & (_RING_ANG > -2.0)
+_REAR_RAYS = np.abs(_RING_ANG) >= 2.5
+
+
+def _clean(lidar_256):
+    r = np.asarray(lidar_256, dtype=np.float32)
+    return np.clip(np.where(np.isfinite(r) & (r >= 0.05), r, 12.0), 0.05, 4.0)
+
+
+def kturn_label_20d(lidar_256, prev_motor: float) -> np.ndarray:
+    """The 20-D plan of the K-turn rule (see above) for one stuck state."""
+    from ..env.heuristic_teacher import PheromoneTeacher
+    r = _clean(lidar_256)
+    front, rear = float(r[_FRONT_RAYS].min()), float(r[_REAR_RAYS].min())
+    side = 1.0 if r[_LEFT_RAYS].mean() >= r[_RIGHT_RAYS].mean() else -1.0     # +1: left is more open
+    reverse = (front < KT_REV_M or (float(prev_motor) < -0.05 and front < KT_SWITCH_M)) and rear >= KT_REAR_M
+    if reverse:          # v < 0 with steer -side*lock turns the nose towards `side`
+        return PheromoneTeacher._rollout_from_pair(KT_REV_MOTOR, -side * KT_LOCK)
+    return PheromoneTeacher._rollout_from_pair(KT_FWD_MOTOR, side * KT_LOCK, decay_steer=0.0)
 P5_SHORT_PATH_M = 12.0    # phase 5 part 1: start-goal paths up to this; part 2 (after its own 50 % gate): all lengths
 
 
@@ -233,7 +267,10 @@ def run_episode(env, policy, phase: int, mode: str, noise: float = 0.0, max_h: f
         else:
             label = zero
             stuck = (assist_on and STUCK_W > 0.0 and novelty is not None and is_stuck_row(novelty.since, obs[1]))
-            if assist_on and (DAGGER_W > 0.0 or stuck):
+            if stuck and STUCK_RULE == "kturn":
+                label = kturn_label_20d(obs[1], float(obs[4][0]))
+                astar_teacher.observe(obs[1], env.robot_x, env.robot_y, env.robot_yaw)   # keeps the map for takeovers
+            elif assist_on and (DAGGER_W > 0.0 or stuck):
                 if stuck and not was_stuck:
                     astar_teacher.reset_controller()     # a fresh decision at the start of a stuck stretch
                 label = astar_teacher.compute_trajectory_20d(obs[1], obs[2], robot_x=env.robot_x, robot_y=env.robot_y,

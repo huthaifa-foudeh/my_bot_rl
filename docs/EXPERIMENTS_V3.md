@@ -897,6 +897,18 @@ Episodes the student drives without getting stuck succeed 92 %, and one rescue b
 
 **Next:** stuck labels the robot can predict from what it sees (a closed-loop K-turn rule on the LiDAR and its last motor), or plan step 4 (the rescue as part of the robot).
 
+### A K-turn rule for the stuck labels (2026-12-19)
+
+- `v3_common.kturn_label_20d(lidar, prev_motor)` replaces the A* teacher's label on stuck rows (same stuck test, same weight 1.0). It reads only what the actor sees: the LiDAR ring and its own last motor (proprio[0]).
+  - Nose to the wall (< 0.40 m in ±30°), or already reversing and still < 0.55 m: reverse (−0.55) at full lock.
+  - Otherwise, or with < 0.34 m behind: forward (0.40) at full lock the other way.
+  - Both legs swing the nose towards the more open side (mean range over 11–115° on each side).
+- One state always gets one label, so MSE imitation has a single target. The A* teacher still drives the takeovers and keeps building its map on every other row. `MY_BOT_RL_V3_STUCK_RULE=astar` goes back to its labels.
+- Tests: `test_kturn_rule_is_a_function_of_what_the_robot_sees`, `test_stuck_rows_get_the_kturn_rule_and_the_map_still_grows`; 67 tests pass.
+- Resumed from the end of the A*-label run (w0 ep 5699) at 09:56 with a 12 h stop; the automatic report (22:04) compares the two label kinds.
+
+*In progress: does the student's action on stuck rows move towards the labels, and do the stuck events fall?*
+
 ## 6. Reproducing
 
 ```bash
