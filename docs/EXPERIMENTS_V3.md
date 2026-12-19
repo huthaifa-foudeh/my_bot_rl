@@ -878,7 +878,24 @@ Episodes the student drives without getting stuck succeed 92 %, and one rescue b
 - Tests: `test_stuck_labels_v3.py` (4) and `test_replay_grow_v3.py` (2); 65 tests pass.
 - The P6a end state is kept in `~/my_bot_rl_backups/v3_p6a_end_2026-12-17/`. Resumed at 20:28 with a 12 h stop; the automatic report (08:36) compares the worker takeover counts before and after.
 
-*In progress: do the stuck events per episode fall, and does w0 rise?*
+**Result (12-18 20:28 → 12-19 08:36): no gain.**
+- w0 29.4 % (540) vs 29.6 % (1,094) in the two P6a runs before. SR100 by 100 episodes: 20, 27, 31, 32, 36 %; final 35 %.
+- Workers: episodes with 4+ takeovers stayed at the same share (35 % vs 33 %), and goal by takeover count did not change (0: 97 %, 1: 94 %, 2: 48 %, 3: 30 %, 4+: 14 %). 38.8 stuck labels per worker episode.
+- Q fell from −4.0 to −8.0 in the first ~250 w0 episodes, then stayed between −8.1 and −8.6; L_A rose from +0.35 to +0.64. 0 tracebacks.
+
+**Why the labels did not take** (replay: 47,101 stuck-label rows of this run, in 4,436 stretches of 10.6 rows on average):
+
+| Wall ahead (±30°) | Rows | Teacher label "reverse" | Label motor, mean ± sd |
+|---|---|---|---|
+| < 0.28 m | 3,180 | 93–98 % | −0.47 to −0.52 |
+| 0.28–0.34 m | 3,606 | 71–74 % | −0.30 ± 0.40 |
+| 0.34–0.60 m | 36,111 (84 %) | 40–42 % | 0.00 ± 0.46 |
+
+- In 84 % of the stuck rows the teacher says reverse or forward about equally often, in states that look alike to the robot (same wall distance, same last motor). The teacher decides from its own map, its A* path and its K-turn leg, none of which the actor sees. MSE imitation of such labels learns their mean, a motor near zero: the rocking the labels were meant to remove.
+- The student's own action on stuck rows did not move: its motor sign agrees with the label in 50 % of the rows in the first half of the run and 52 % in the second; |action − label| 0.54 → 0.53; |steer| 0.28 → 0.30.
+- This is the third imitation route to the K-turn without a gain (assist BC 12-12, DAgger 12-13, stuck labels).
+
+**Next:** stuck labels the robot can predict from what it sees (a closed-loop K-turn rule on the LiDAR and its last motor), or plan step 4 (the rescue as part of the robot).
 
 ## 6. Reproducing
 
